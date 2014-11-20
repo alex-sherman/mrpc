@@ -11,4 +11,3 @@ class TestService(jbus.service.Object):
 
 test = TestService()
 test.run_wait()
-
