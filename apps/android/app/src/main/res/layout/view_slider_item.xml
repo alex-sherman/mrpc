@@ -17,6 +17,8 @@
         android:checked="false"
         android:textAlignment="textStart"
         android:gravity="start"
+        android:paddingTop="10px"
+        android:paddingBottom="10px"
         android:textSize="20sp"
         android:layout_alignParentStart="true"
         android:layout_alignParentLeft="true"
