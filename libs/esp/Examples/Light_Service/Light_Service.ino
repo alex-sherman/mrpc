@@ -9,7 +9,7 @@ using namespace MRPC;
 //      light()     -> bool
 //      light(bool) -> bool
 
-Value light(Service *self, Value &arg, bool &success) {
+Value light(Value &arg, bool &success) {
     if(arg.isBool()) {
         light_value = arg.asBool();
         digitalWrite(LED_BUILTIN, !light_value);    //This LED is active low
