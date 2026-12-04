@@ -10,6 +10,7 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
+import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
@@ -57,20 +58,30 @@ public class MRPCActivity extends AppCompatActivity {
     public static String proxy_url_api_key_key = "MRPC_api_key";
     public static String proxy_url_is_https_key = "MRPC_url_is_https";
     public static String home_wifi_ssid = "MRPC_home_wifi_ssid";
-    WifiManager.MulticastLock wifilock = null;
+    private static WifiManager.MulticastLock wifilock = null;
+    private boolean mrpcAcquired = false;
 
-
-    private synchronized AndroidMRPC allocateMRPC() {
-        if(open_mrpcs == 0) {
-            WifiManager wifi;
-            wifi = (WifiManager) getSystemService(Context.WIFI_SERVICE);
-            wifilock = wifi.createMulticastLock("just some tag text");
-            wifilock.acquire();
-            if(BuildConfig.DEBUG && _mrpc != null)
+    /**
+     * Acquires a reference-counted shared AndroidMRPC instance safe for use from both
+     * activities and background services (such as WearableListenerService) without
+     * opening duplicate UDP sockets on port 50123.
+     */
+    public static synchronized AndroidMRPC acquire(Context context) {
+        Context appContext = context.getApplicationContext();
+        if (open_mrpcs == 0) {
+            WifiManager wifiMgr = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
+            if (wifilock == null && wifiMgr != null) {
+                wifilock = wifiMgr.createMulticastLock("just some tag text");
+            }
+            if (wifilock != null && !wifilock.isHeld()) {
+                wifilock.acquire();
+            }
+            if (BuildConfig.DEBUG && _mrpc != null) {
                 throw new AssertionError("Reference counting logic failure");
+            }
 
             Type t = new TypeToken<Map<String, List<PathCacheEntry.UUIDEntry>>>() {}.getType();
-            SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(this);
+            SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(appContext);
             String pathCacheJSON = sharedPref.getString(path_cache_preference_key, "{}");
             String proxyUrl = sharedPref.getString(proxy_url_preference_key, "");
             String apiKey = sharedPref.getString(proxy_url_api_key_key, "");
@@ -79,37 +90,77 @@ public class MRPCActivity extends AppCompatActivity {
             Map<String, List<PathCacheEntry.UUIDEntry>> pathCache;
             try {
                 pathCache = MRPC.gson().fromJson(pathCacheJSON, t);
-            }
-            catch (JsonSyntaxException e) {
+            } catch (JsonSyntaxException e) {
                 pathCache = new HashMap<>();
             }
-            WifiManager wifiMgr = (WifiManager)this.getSystemService(Context.WIFI_SERVICE);
-            WifiInfo wifiInfo = wifiMgr.getConnectionInfo();
-            String ssid = wifiInfo.getSSID();
-            if ((homeWiFiSSID.equals("") || ("\"" + homeWiFiSSID + "\"").equals(ssid)) && wifiInfo.getSupplicantState() == SupplicantState.COMPLETED) {
+            WifiInfo wifiInfo = wifiMgr != null ? wifiMgr.getConnectionInfo() : null;
+            String ssid = wifiInfo != null ? wifiInfo.getSSID() : "";
+            boolean wifiCompleted = wifiInfo != null && wifiInfo.getSupplicantState() == SupplicantState.COMPLETED;
+            boolean homeMatches = homeWiFiSSID.equals("")
+                    || ("\"" + homeWiFiSSID + "\"").equals(ssid)
+                    || (TextUtils.isEmpty(proxyUrl) && "<unknown ssid>".equals(ssid));
+            if (homeMatches && wifiCompleted) {
                 try {
-                    _mrpc = new AndroidMRPC(this, Util.getBroadcastAddress(this), pathCache);
+                    InetAddress broadcast = Util.getBroadcastAddress(appContext);
+                    if (broadcast == null) {
+                        broadcast = InetAddress.getByName("255.255.255.255");
+                    }
+                    _mrpc = new AndroidMRPC(appContext, broadcast, pathCache);
                 } catch (IOException e) {
-                    throw new AssertionError("I don't like checked exceptions");
+                    Log.e("AndroidMRPC", "Failed to bind local MRPC socket", e);
+                    if (wifilock != null && wifilock.isHeld()) {
+                        wifilock.release();
+                    }
+                    return null;
                 }
+            } else if (!TextUtils.isEmpty(proxyUrl)) {
+                _mrpc = new AndroidMRPC(appContext, "http" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/rpc?api_key=" + apiKey);
+            } else {
+                if (wifilock != null && wifilock.isHeld()) {
+                    wifilock.release();
+                }
+                return null;
             }
-            else
-                _mrpc = new AndroidMRPC(this, "http" + (isHTTPS ? "s" : "") + "://"+proxyUrl+"/api/rpc?api_key="+apiKey);
         }
         open_mrpcs++;
         return _mrpc;
     }
 
-    private synchronized void deallocateMRPC() {
+    /**
+     * Releases a reference acquired via {@link #acquire(Context)}, persisting the path cache
+     * and closing the underlying socket when the last caller releases.
+     */
+    public static synchronized void release(Context context) {
+        if (open_mrpcs <= 0) {
+            return;
+        }
         open_mrpcs--;
-        if(open_mrpcs == 0) {
-            if(wifilock != null)
+        if (open_mrpcs == 0) {
+            if (wifilock != null && wifilock.isHeld()) {
                 wifilock.release();
-            SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(this);
-            if(_mrpc.mrpc != null)
-                sharedPref.edit().putString(path_cache_preference_key, MRPC.gson().toJson(_mrpc.mrpc.getPathCache())).apply();
-            _mrpc.close();
-            _mrpc = null;
+            }
+            if (_mrpc != null) {
+                Context appContext = context.getApplicationContext();
+                SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(appContext);
+                if (_mrpc.mrpc != null) {
+                    sharedPref.edit().putString(path_cache_preference_key, MRPC.gson().toJson(_mrpc.mrpc.getPathCache())).apply();
+                }
+                _mrpc.close();
+                _mrpc = null;
+            }
+        }
+    }
+
+    private AndroidMRPC allocateMRPC() {
+        AndroidMRPC instance = acquire(this);
+        mrpcAcquired = instance != null;
+        return instance;
+    }
+
+    private void deallocateMRPC() {
+        if (mrpcAcquired) {
+            mrpcAcquired = false;
+            release(this);
         }
     }
 

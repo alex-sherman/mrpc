@@ -6,6 +6,7 @@ import android.util.Log;
 
 import io.asherman.enlight.EnlightApp;
 import io.asherman.enlight.R;
+import io.asherman.enlight.wear.WearSyncManager;
 import com.google.gson.reflect.TypeToken;
 
 import java.lang.reflect.Type;
@@ -59,11 +60,13 @@ public class ControlSwitchDAO {
     }
 
     public static void saveControls(Context context) {
+        if (controls == null) return;
         String json = EnlightApp.Gson().toJson(controls);
 
         PreferenceManager.getDefaultSharedPreferences(context).edit()
                 .putString(getKey(context), json)
                 .apply();
+        WearSyncManager.syncControls(context, json);
     }
 
     private static String getKey(Context context) {

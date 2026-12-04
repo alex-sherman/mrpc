@@ -22,6 +22,7 @@ import io.asherman.enlight.dialog.AddControlDialog;
 import io.asherman.enlight.dialog.ImportControlDialog;
 import io.asherman.enlight.util.MRPCResponses;
 import io.asherman.enlight.util.Preferences;
+import io.asherman.enlight.wear.WearSyncManager;
 import com.google.gson.JsonElement;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -70,6 +71,7 @@ public class MainActivity extends MRPCActivity {
     protected void onStart() {
         super.onStart();
         MRPCResponses.queryServiceMap(this, null);
+        WearSyncManager.syncControls(this);
     }
 
     private void createReorderHelper() {

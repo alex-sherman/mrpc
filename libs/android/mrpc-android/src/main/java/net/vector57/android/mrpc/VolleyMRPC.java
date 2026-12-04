@@ -11,6 +11,7 @@ import com.android.volley.toolbox.StringRequest;
 import com.android.volley.toolbox.Volley;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import net.vector57.mrpc.MRPC;
 import net.vector57.mrpc.Result;
@@ -39,8 +40,10 @@ public class VolleyMRPC {
 
                     @Override
                     public void onErrorResponse(VolleyError error) {
-                        // TODO Auto-generated method stub
-
+                        if (callback != null) {
+                            String msg = error != null && error.getMessage() != null ? error.getMessage() : "HTTP proxy request failed";
+                            callback.onFailure(new JsonPrimitive(msg));
+                        }
                     }
                 }) {
             @Override
