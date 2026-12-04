@@ -1,11 +1,11 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.fewsteet.enlight"
+    namespace "io.asherman.enlight"
     compileSdk 35
     buildToolsVersion '35.0.1'
     defaultConfig {
-        applicationId "com.fewsteet.enlight"
+        applicationId "io.asherman.enlight"
         minSdk 24
         targetSdk 35
         versionCode 2

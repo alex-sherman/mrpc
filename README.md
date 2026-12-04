@@ -7,7 +7,7 @@ MRPC (Mesh RPC) is a lightweight JSON-over-UDP broadcast messaging framework for
 | Path | Description |
 |---|---|
 | [`spec/`](spec/README.md) | MRPC protocol specification (nodes, messages, paths, matching rules) |
-| [`apps/android/`](apps/android/) | **Enlight** Android control app (`com.fewsteet.enlight`) |
+| [`apps/android/`](apps/android/) | **Enlight** Android control app (`io.asherman.enlight`) |
 | [`libs/android/`](libs/android/) | Java & Android MRPC client libraries (`:mrpc-java`, `:mrpc-android`) |
 | [`libs/node/`](libs/node/) | Node.js MRPC client, CLI (`call`), and Matter-to-MRPC bridge (`bridge` + `Dockerfile`) |
 | [`libs/python/`](libs/python/) | Python MRPC library |

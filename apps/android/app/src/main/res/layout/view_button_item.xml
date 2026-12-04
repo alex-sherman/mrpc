@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:padding="2dp">
-    <com.fewsteet.enlight.control.drawable.EButton
+    <io.asherman.enlight.control.drawable.EButton
         android:id="@+id/group_toggle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

@@ -5,7 +5,7 @@
 Each subtree is self-contained with its own build system and dependencies so work (including parallel agents in separate git worktrees) stays isolated:
 
 - `spec/` — Protocol specification. Treat changes here as contract changes before updating implementations.
-- `apps/android/` — Enlight Android app (`com.fewsteet.enlight`, debug suffix `.debug`). Includes `:mrpc-java` and `:mrpc-android` from `../../libs/android/` via `settings.gradle`.
+- `apps/android/` — Enlight Android app (`io.asherman.enlight`, debug suffix `.debug`). Includes `:mrpc-java` and `:mrpc-android` from `../../libs/android/` via `settings.gradle`.
 - `libs/android/` — Java/Android MRPC client (`net.vector57.mrpc`, `net.vector57.android.mrpc`).
 - `libs/node/` — Node.js MRPC client + Matter-to-MRPC bridge (`scripts/bridge.js`, `Dockerfile`).
 - `libs/python/` — Python MRPC library.
@@ -21,7 +21,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "C:\Users\Vector\AppData\Local\Android\Sdk"
 .\gradlew.bat -p apps/android assembleDebug
 ```
-- Debug builds use `applicationIdSuffix ".debug"` so they install side-by-side with production `com.fewsteet.enlight`.
+- Debug builds use `applicationIdSuffix ".debug"` so they install side-by-side with production `io.asherman.enlight`.
 - `MRPCActivity` sets `FLAG_KEEP_SCREEN_ON` in debug builds and handles Android 15 (`targetSdk 35`) edge-to-edge insets with `ActionBarOverlayLayout`.
 
 ### Node.js / Matter Bridge (`libs/node`)

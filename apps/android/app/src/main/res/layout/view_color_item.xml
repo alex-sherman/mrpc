@@ -10,7 +10,7 @@
         android:text="Device Group:"
         style="@style/ControlLabelStyle"
         android:id="@+id/group_label" />
-    <com.fewsteet.enlight.control.drawable.ColorSeekBar
+    <io.asherman.enlight.control.drawable.ColorSeekBar
         android:id="@+id/colorSlider"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
