@@ -1,6 +1,6 @@
 package com.fewsteet.enlight.control;
 
-import android.support.v7.widget.RecyclerView;
+import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,17 +45,16 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
         View v = LayoutInflater.from(parent.getContext()).inflate(viewType, parent, false);
-        switch (viewType) {
-            case R.layout.view_toggle_item:
-                return new ToggleViewHolder(v);
-            case R.layout.view_slider_item:
-                return new SliderViewHolder(v);
-            case R.layout.view_button_item:
-                return new ButtonViewHolder(v);
-            case R.layout.view_color_item:
-                return new ColorViewHolder(v);
-            default:
-                throw new IllegalStateException("Unknown type in onCreateViewHolder");
+        if (viewType == R.layout.view_toggle_item) {
+            return new ToggleViewHolder(v);
+        } else if (viewType == R.layout.view_slider_item) {
+            return new SliderViewHolder(v);
+        } else if (viewType == R.layout.view_button_item) {
+            return new ButtonViewHolder(v);
+        } else if (viewType == R.layout.view_color_item) {
+            return new ColorViewHolder(v);
+        } else {
+            throw new IllegalStateException("Unknown type in onCreateViewHolder");
         }
     }
 

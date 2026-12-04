@@ -4,11 +4,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.support.design.widget.CoordinatorLayout;
-import android.support.design.widget.Snackbar;
-import android.support.v7.widget.GridLayoutManager;
-import android.support.v7.widget.RecyclerView;
-import android.support.v7.widget.helper.ItemTouchHelper;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import com.google.android.material.snackbar.Snackbar;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -132,7 +132,7 @@ public class MainActivity extends MRPCActivity {
 
     private void initiateScan() {
         IntentIntegrator integrator = new IntentIntegrator(this);
-        integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE_TYPES);
+        integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
         integrator.setPrompt("Scan a barcode");
         integrator.setBeepEnabled(false);
         integrator.setBarcodeImageEnabled(false);
@@ -156,46 +156,46 @@ public class MainActivity extends MRPCActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case R.id.refresh:
-                MRPCResponses.queryServiceMap(this, null);
-                for(int i = 0; i < recyclerView.getChildCount(); i++) {
-                    ((ControlListAdapter.ControlViewHolder)recyclerView.findViewHolderForLayoutPosition(i)).queryControlState();
-                }
-                return true;
-            case R.id.scanlayout:
-                initiateScan();
-                return true;
-            case R.id.generatescan:
-                String url = "https://zxing.org/w/chart?cht=qr&chs=500x500&chld=L&choe=UTF-8&chl=";
-                url += Uri.encode(EnlightApp.Gson().toJson(ControlSwitchDAO.getControls(this)));
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setData(Uri.parse(url));
-                startActivity(i);
-                return true;
-            case R.id.addcontrol:
-                AddControlDialog.create(MRPCResponses.serviceMap, getFragmentManager());
-                return true;
-            case R.id.confirm:
-                menuItemConfirm.setVisible(false);
-                menuItemAdd.setVisible(true);
-                menuItemRefresh.setVisible(true);
-                reorderHelper.attachToRecyclerView(null);
-                return true;
-            case R.id.devices:
-                startActivity(new Intent(this, DeviceBrowserActivity.class));
-                return true;
-            case R.id.reorder:
-                menuItemConfirm.setVisible(true);
-                menuItemAdd.setVisible(false);
-                menuItemRefresh.setVisible(false);
-                reorderHelper.attachToRecyclerView(recyclerView);
-                return true;
-            case R.id.preferences:
-                startActivity(new Intent(this, EnlightPreferenceActivity.class));
-                return true;
-            default:
-                return super.onOptionsItemSelected(item);
+        int id = item.getItemId();
+        if (id == R.id.refresh) {
+            MRPCResponses.queryServiceMap(this, null);
+            for(int i = 0; i < recyclerView.getChildCount(); i++) {
+                ((ControlListAdapter.ControlViewHolder)recyclerView.findViewHolderForLayoutPosition(i)).queryControlState();
+            }
+            return true;
+        } else if (id == R.id.scanlayout) {
+            initiateScan();
+            return true;
+        } else if (id == R.id.generatescan) {
+            String url = "https://zxing.org/w/chart?cht=qr&chs=500x500&chld=L&choe=UTF-8&chl=";
+            url += Uri.encode(EnlightApp.Gson().toJson(ControlSwitchDAO.getControls(this)));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setData(Uri.parse(url));
+            startActivity(i);
+            return true;
+        } else if (id == R.id.addcontrol) {
+            AddControlDialog.create(MRPCResponses.serviceMap, getFragmentManager());
+            return true;
+        } else if (id == R.id.confirm) {
+            menuItemConfirm.setVisible(false);
+            menuItemAdd.setVisible(true);
+            menuItemRefresh.setVisible(true);
+            reorderHelper.attachToRecyclerView(null);
+            return true;
+        } else if (id == R.id.devices) {
+            startActivity(new Intent(this, DeviceBrowserActivity.class));
+            return true;
+        } else if (id == R.id.reorder) {
+            menuItemConfirm.setVisible(true);
+            menuItemAdd.setVisible(false);
+            menuItemRefresh.setVisible(false);
+            reorderHelper.attachToRecyclerView(recyclerView);
+            return true;
+        } else if (id == R.id.preferences) {
+            startActivity(new Intent(this, EnlightPreferenceActivity.class));
+            return true;
+        } else {
+            return super.onOptionsItemSelected(item);
         }
     }
 }
