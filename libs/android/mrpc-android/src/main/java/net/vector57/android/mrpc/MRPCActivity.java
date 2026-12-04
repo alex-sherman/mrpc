@@ -13,8 +13,10 @@ import android.preference.PreferenceManager;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.WindowManager;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -122,6 +124,9 @@ public class MRPCActivity extends AppCompatActivity {
     @Override
     protected void onPostCreate(Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);
+        if (BuildConfig.DEBUG) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         View decorContent = findViewById(androidx.appcompat.R.id.decor_content_parent);
         View content = findViewById(android.R.id.content);
         View actionBarContainer = findViewById(androidx.appcompat.R.id.action_bar_container);
@@ -131,10 +136,12 @@ public class MRPCActivity extends AppCompatActivity {
             if (getTheme().resolveAttribute(android.R.attr.colorPrimaryDark, primaryDark, true)) {
                 root.setBackgroundColor(primaryDark.data);
             }
+            boolean isLightBg = false;
             if (content != null) {
                 TypedValue windowBg = new TypedValue();
                 if (getTheme().resolveAttribute(android.R.attr.colorBackground, windowBg, true)) {
                     content.setBackgroundColor(windowBg.data);
+                    isLightBg = ColorUtils.calculateLuminance(windowBg.data) > 0.5;
                 }
             }
             final int[] bottomInset = {0};
@@ -163,7 +170,7 @@ public class MRPCActivity extends AppCompatActivity {
                     WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
             if (controller != null) {
                 controller.setAppearanceLightStatusBars(false);
-                controller.setAppearanceLightNavigationBars(true);
+                controller.setAppearanceLightNavigationBars(isLightBg);
             }
         }
     }
