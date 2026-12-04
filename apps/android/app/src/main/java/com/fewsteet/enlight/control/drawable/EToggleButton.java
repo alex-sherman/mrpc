@@ -1,14 +1,13 @@
 package com.fewsteet.enlight.control.drawable;
 
 import android.content.Context;
-import android.content.res.Resources;
 import android.content.res.TypedArray;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
+
+import androidx.core.content.ContextCompat;
 
 import com.fewsteet.enlight.R;
 
@@ -18,9 +17,12 @@ import com.fewsteet.enlight.R;
 
 public class EToggleButton extends EButton {
     private boolean value;
-    private RectF activeBounds, inactiveBounds;
-    private Paint active = new Paint();
-    private Paint inactive = new Paint();
+    private int activeFillColor;
+    private int activePressedFillColor;
+    private int inactiveFillColor;
+    private int brightGreenColor;
+    private Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Paint inactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     CheckChangeListener listener;
 
     public EToggleButton(Context context) {
@@ -32,45 +34,63 @@ public class EToggleButton extends EButton {
     }
 
     public EToggleButton(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs);
+        super(context, attrs, defStyleAttr);
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.EToggleButton, defStyleAttr, 0);
-        active.setColor(a.getColor(R.styleable.EToggleButton_colorToggleActive, Color.GRAY));
-        inactive.setColor(a.getColor(R.styleable.EToggleButton_colorToggleInactive, Color.BLACK));
+        activeFillColor = a.getColor(R.styleable.EToggleButton_colorToggleActive,
+                ContextCompat.getColor(context, R.color.green_active_fill));
+        inactiveFillColor = a.getColor(R.styleable.EToggleButton_colorToggleInactive,
+                ContextCompat.getColor(context, R.color.bg_card));
         a.recycle();
-        setLayerType(LAYER_TYPE_SOFTWARE, active);
-        active.setShadowLayer(shadowPadding * 0.8f, 0, 0, active.getColor());
-        inactive.setShadowLayer(inSS * shadowPadding * 0.32f, 0, inSS * shadowPadding * 0.48f, R.color.black);
+
+        activePressedFillColor = ContextCompat.getColor(context, R.color.green_primary);
+        brightGreenColor = ContextCompat.getColor(context, R.color.green_bright);
+
+        activePaint.setStyle(Paint.Style.FILL);
+        activePaint.setColor(activeFillColor);
+        activePaint.setShadowLayer(8f * density, 0, 0, 0x660cce61);
+
+        inactivePaint.setStyle(Paint.Style.FILL);
+        inactivePaint.setColor(inactiveFillColor);
+        inactivePaint.setShadowLayer(6f * density, 0, 3f * density, 0x55000000);
+
         setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View view) {
                 setChecked(!isChecked());
             }
         });
-        update();
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        activeBounds = new RectF(shadowPadding, shadowPadding, w - shadowPadding, h - shadowPadding);
-        inactiveBounds = new RectF(inSS * shadowPadding, inSS * shadowPadding, w - inSS * shadowPadding, h - inSS * shadowPadding);
-        update();
+        updateVisualState();
     }
 
     public boolean isChecked() {
         return value;
     }
 
-    private void update() {
-        paint = value ? active : inactive;
-        bounds = value ? activeBounds : inactiveBounds;
+    @Override
+    protected void updateVisualState() {
+        if (activePaint == null || inactivePaint == null) return;
+        if (value) {
+            activePaint.setColor(isPressed() ? activePressedFillColor : activeFillColor);
+            paint = activePaint;
+            borderPaint.setColor(brightGreenColor);
+            borderPaint.setStrokeWidth(1.5f * density);
+            accentBarPaint.setColor(brightGreenColor);
+            textPaint.setColor(Color.WHITE);
+        } else {
+            inactivePaint.setColor(isPressed() ? pressedFillColor : inactiveFillColor);
+            paint = inactivePaint;
+            borderPaint.setColor(defaultBorderColor);
+            borderPaint.setStrokeWidth(1f * density);
+            accentBarPaint.setColor(defaultAccentColor);
+            textPaint.setColor(defaultTextColor);
+        }
     }
 
     public void setChecked(boolean value) {
         this.value = value;
-        update();
+        updateVisualState();
         invalidate();
-        if(listener != null) {
+        if (listener != null) {
             listener.onCheckedChanged(this, this.value);
         }
     }

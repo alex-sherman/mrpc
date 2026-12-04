@@ -2,48 +2,63 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="10dp"
+    android:background="@drawable/bg_card"
+    android:padding="12dp">
 
     <RelativeLayout
         android:id="@+id/deviceItems"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:layout_width="match_parent">
 
         <TextView
             android:text="TextView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="10dp"
             android:layout_toLeftOf="@+id/device_options"
             android:layout_alignParentLeft="true"
             android:layout_centerVertical="true"
+            android:textColor="@color/green_bright"
+            android:textSize="15sp"
             android:textStyle="bold"
+            android:typeface="monospace"
             android:id="@+id/deviceUUID"/>
         <Button
             android:text="@string/debug"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:background="@drawable/bg_input"
+            android:textColor="@color/text_main"
+            android:textSize="12sp"
             android:layout_alignParentRight="true"
             android:layout_centerVertical="true"
             android:id="@+id/device_options" />
     </RelativeLayout>
 
     <RelativeLayout
-        android:layout_height="match_parent"
-        android:layout_width="match_parent">
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:layout_marginTop="6dp">
         <TextView
             android:text="TextView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="20dp"
             android:layout_alignParentLeft="true"
             android:layout_centerVertical="true"
+            android:textColor="@color/text_muted"
+            android:textSize="13sp"
             android:id="@+id/device_name" />
         <Button
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:drawableLeft="@drawable/ic_add_black_24dp"
+            android:drawableLeft="@drawable/ic_add_white_24dp"
+            android:drawablePadding="4dp"
             android:text="Control"
+            android:textColor="@color/green_bright"
             android:id="@+id/add_to_home_button"
             android:layout_alignParentRight="true"
             android:layout_centerVertical="true"
