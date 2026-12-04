@@ -1,18 +1,21 @@
 apply plugin: 'com.android.library'
 
 android {
+    namespace "net.vector57.android.mrpc"
     compileSdk 35
     buildToolsVersion '35.0.1'
 
     defaultConfig {
-        namespace "com.fewsteet.enlight"
-        minSdkVersion 16
-        targetSdkVersion 35
-        versionCode 1
-        versionName "1.0"
+        minSdk 24
 
-        testInstrumentationRunner "android.support.test.runner.AndroidJUnitRunner"
-
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
     buildTypes {
         release {
@@ -23,10 +26,9 @@ android {
 }
 
 dependencies {
-    implementation 'com.google.code.gson:gson:2.8.0'
-    implementation'com.android.volley:volley:1.2.1'
+    api 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.android.volley:volley:1.2.1'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation 'com.android.support:appcompat-v7:25.0.0'
-    implementation project(':mrpc-java')
-    implementation 'com.android.support:appcompat-v7:25.0.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    api project(':mrpc-java')
 }

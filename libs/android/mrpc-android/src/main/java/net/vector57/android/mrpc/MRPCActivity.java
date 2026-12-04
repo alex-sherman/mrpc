@@ -8,10 +8,18 @@ import android.net.NetworkInfo;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
+import android.os.Bundle;
 import android.preference.PreferenceManager;
-import android.support.v7.app.AppCompatActivity;
-import android.support.v7.appcompat.BuildConfig;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.View;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
@@ -108,6 +116,55 @@ public class MRPCActivity extends AppCompatActivity {
         super.onTrimMemory(level);
         if(level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             Log.d("AndroidMRPC", "trimmed");
+        }
+    }
+
+    @Override
+    protected void onPostCreate(Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        View decorContent = findViewById(androidx.appcompat.R.id.decor_content_parent);
+        View content = findViewById(android.R.id.content);
+        View actionBarContainer = findViewById(androidx.appcompat.R.id.action_bar_container);
+        if (decorContent != null && decorContent.getParent() instanceof View) {
+            View root = (View) decorContent.getParent();
+            TypedValue primaryDark = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.colorPrimaryDark, primaryDark, true)) {
+                root.setBackgroundColor(primaryDark.data);
+            }
+            if (content != null) {
+                TypedValue windowBg = new TypedValue();
+                if (getTheme().resolveAttribute(android.R.attr.colorBackground, windowBg, true)) {
+                    content.setBackgroundColor(windowBg.data);
+                }
+            }
+            final int[] bottomInset = {0};
+            Runnable updateContentPadding = () -> {
+                if (content == null) return;
+                int topOverlap = 0;
+                if (actionBarContainer != null && actionBarContainer.getVisibility() == View.VISIBLE) {
+                    topOverlap = Math.max(0, actionBarContainer.getBottom() - content.getTop());
+                }
+                if (content.getPaddingTop() != topOverlap || content.getPaddingBottom() != bottomInset[0]) {
+                    content.setPadding(0, topOverlap, 0, bottomInset[0]);
+                }
+            };
+            if (actionBarContainer != null) {
+                actionBarContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateContentPadding.run());
+            }
+            ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, 0);
+                bottomInset[0] = bars.bottom;
+                updateContentPadding.run();
+                return windowInsets.inset(bars.left, bars.top, bars.right, bars.bottom);
+            });
+            WindowInsetsControllerCompat controller =
+                    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(false);
+                controller.setAppearanceLightNavigationBars(true);
+            }
         }
     }
 
