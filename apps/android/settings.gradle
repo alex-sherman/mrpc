@@ -1,0 +1,10 @@
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+}
+include ':app'
+
+include ':mrpc-java'
+project(':mrpc-java').projectDir = new File(settingsDir, '../android-mrpc/mrpc-java')
+
+include ':mrpc-android'
+project(':mrpc-android').projectDir = new File(settingsDir, '../android-mrpc/mrpc-android')

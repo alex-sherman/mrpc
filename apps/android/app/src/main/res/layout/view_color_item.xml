@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_margin="8dp"
+    android:background="@drawable/bg_card"
+    android:padding="12dp"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <TextView
+        android:text="Device Group:"
+        style="@style/ControlLabelStyle"
+        android:id="@+id/group_label" />
+    <com.fewsteet.enlight.control.drawable.ColorSeekBar
+        android:id="@+id/colorSlider"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_below="@id/group_label"
+        android:max="100"
+        app:colorSeeds="@array/material_colors" />
+
+</RelativeLayout>

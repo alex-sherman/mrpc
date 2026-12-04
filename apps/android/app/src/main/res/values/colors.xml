@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- asherman.io / zmk.asherman.io palette -->
+    <color name="bg_canvas">#161819</color>
+    <color name="bg_main">#1b1d1e</color>
+    <color name="bg_card">#242729</color>
+    <color name="bg_card_hover">#2b2f32</color>
+
+    <color name="green_primary">#3f8946</color>
+    <color name="green_dark">#175c35</color>
+    <color name="green_bright">#0cce61</color>
+    <color name="green_active_fill">#285c31</color>
+
+    <color name="text_heading">#f1f3f5</color>
+    <color name="text_main">#dadde1</color>
+    <color name="text_muted">#9aa0a6</color>
+    <color name="border_subtle">#18ffffff</color>
+
+    <!-- App theme tokens -->
+    <color name="colorPrimary">@color/green_primary</color>
+    <color name="colorPrimaryDark">@color/green_dark</color>
+    <color name="colorAccent">@color/green_bright</color>
+    <color name="black">#000000</color>
+    <color name="gray">@color/bg_card</color>
+
+    <array name="material_colors">
+        <item>#FFFFFF</item>
+        <item>#FF0000</item>
+        <item>#00FF00</item>
+        <item>#0000FF</item>
+        <item>#FF0000</item>
+    </array>
+</resources>

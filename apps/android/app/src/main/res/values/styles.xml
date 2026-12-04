@@ -1,0 +1,40 @@
+<resources>
+
+    <!-- Base application theme (asherman.io / zmk.asherman.io dark green) -->
+    <style name="AppTheme" parent="Theme.AppCompat">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="colorControlActivated">@color/green_bright</item>
+        <item name="colorControlHighlight">#330cce61</item>
+
+        <item name="android:windowBackground">@color/bg_main</item>
+        <item name="android:colorBackground">@color/bg_main</item>
+        <item name="android:textColorPrimary">@color/text_heading</item>
+        <item name="android:textColorSecondary">@color/text_muted</item>
+        <item name="actionBarStyle">@style/EnlightActionBar</item>
+
+        <item name="colorToggleActive">@color/green_active_fill</item>
+        <item name="colorToggleInactive">@color/bg_card</item>
+        <item name="colorButton">@color/bg_card</item>
+    </style>
+
+    <style name="EnlightActionBar" parent="Widget.AppCompat.ActionBar.Solid">
+        <item name="background">@drawable/bg_actionbar</item>
+        <item name="titleTextStyle">@style/EnlightActionBarTitle</item>
+    </style>
+
+    <style name="EnlightActionBarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/text_heading</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="ControlLabelStyle">
+        <item name="android:gravity">center_horizontal</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_heading</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>
