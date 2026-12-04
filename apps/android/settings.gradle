@@ -4,7 +4,7 @@ plugins {
 include ':app'
 
 include ':mrpc-java'
-project(':mrpc-java').projectDir = new File(settingsDir, '../android-mrpc/mrpc-java')
+project(':mrpc-java').projectDir = new File(settingsDir, '../../libs/android/mrpc-java')
 
 include ':mrpc-android'
-project(':mrpc-android').projectDir = new File(settingsDir, '../android-mrpc/mrpc-android')
+project(':mrpc-android').projectDir = new File(settingsDir, '../../libs/android/mrpc-android')
