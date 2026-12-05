@@ -17,9 +17,21 @@ import java.util.List;
 public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     private final List<ControlItem> controlItems;
+    private boolean reorderMode = false;
 
     public ControlListAdapter(List<ControlItem> control_items) {
         this.controlItems = control_items;
+    }
+
+    public void setReorderMode(boolean enabled) {
+        if (this.reorderMode != enabled) {
+            this.reorderMode = enabled;
+            notifyDataSetChanged();
+        }
+    }
+
+    public boolean isReorderMode() {
+        return reorderMode;
     }
 
     @Override
@@ -60,8 +72,12 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     @Override
     public void onBindViewHolder(RecyclerView.ViewHolder holder, final int position) {
-        ((ControlViewHolder) holder).bindItem(controlItems.get(position));
-        ((ControlViewHolder) holder).queryControlState();
+        ControlViewHolder cvh = (ControlViewHolder) holder;
+        cvh.bindItem(controlItems.get(position));
+        cvh.setReorderMode(reorderMode);
+        if (!reorderMode) {
+            cvh.queryControlState();
+        }
     }
 
     public static class ControlViewHolder extends RecyclerView.ViewHolder {
@@ -71,6 +87,13 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         ControlViewHolder(View v) {
             super(v);
             label = (TextView)v.findViewById(R.id.group_label);
+        }
+
+        public void setReorderMode(boolean enabled) {
+            float scale = enabled ? 0.94f : 1.0f;
+            itemView.setScaleX(scale);
+            itemView.setScaleY(scale);
+            itemView.setAlpha(1.0f);
         }
 
         protected void bindItem(ControlItem item) {

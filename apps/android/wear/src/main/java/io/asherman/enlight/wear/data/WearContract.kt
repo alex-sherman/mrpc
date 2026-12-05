@@ -103,6 +103,60 @@ data class ColorPreset(
     }
 }
 
+data class IndexedControl(
+    val index: Int,
+    val item: ControlItem
+)
+
+sealed interface WatchRow {
+    val key: String
+
+    data class PairRow(
+        val left: IndexedControl,
+        val right: IndexedControl?
+    ) : WatchRow {
+        override val key: String
+            get() = "pair_${left.index}_${right?.index ?: -1}"
+    }
+
+    data class FullRow(
+        val control: IndexedControl
+    ) : WatchRow {
+        override val key: String
+            get() = "full_${control.index}"
+    }
+}
+
+/**
+ * Groups toggles, buttons, and color tiles into 2-column rows while keeping sliders full-width.
+ */
+fun buildWatchRows(controls: List<ControlItem>): List<WatchRow> {
+    val rows = mutableListOf<WatchRow>()
+    var pendingLeft: IndexedControl? = null
+
+    controls.forEachIndexed { index, item ->
+        val entry = IndexedControl(index, item)
+        if (item.type == ControlType.slider) {
+            pendingLeft?.let {
+                rows.add(WatchRow.PairRow(it, null))
+                pendingLeft = null
+            }
+            rows.add(WatchRow.FullRow(entry))
+        } else {
+            val left = pendingLeft
+            if (left == null) {
+                pendingLeft = entry
+            } else {
+                rows.add(WatchRow.PairRow(left, entry))
+                pendingLeft = null
+            }
+        }
+    }
+
+    pendingLeft?.let { rows.add(WatchRow.PairRow(it, null)) }
+    return rows
+}
+
 object WearJson {
     val gson: Gson = Gson()
     private val controlListType = object : TypeToken<List<ControlItem>>() {}.type

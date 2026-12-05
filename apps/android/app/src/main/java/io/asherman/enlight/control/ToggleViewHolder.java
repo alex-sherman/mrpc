@@ -60,6 +60,13 @@ public class ToggleViewHolder extends ControlListAdapter.ControlViewHolder {
         setControlItemValue(bvalue);
     }
 
+    @Override
+    public void setReorderMode(boolean enabled) {
+        super.setReorderMode(enabled);
+        group_toggle.setEnabled(!enabled);
+        group_toggle.setClickable(!enabled);
+    }
+
     private void setControlItemValue(boolean value) {
         group_toggle.setOnCheckedChangeListener(null);
         group_toggle.setChecked(value);

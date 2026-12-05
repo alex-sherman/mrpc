@@ -56,6 +56,12 @@ public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
     }
 
     @Override
+    public void setReorderMode(boolean enabled) {
+        super.setReorderMode(enabled);
+        group_seek.setEnabled(!enabled);
+    }
+
+    @Override
     public void bindItem(final ControlItem item) {
         super.bindItem(item);
         attachListener();

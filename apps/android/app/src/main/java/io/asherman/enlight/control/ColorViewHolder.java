@@ -19,6 +19,12 @@ public class ColorViewHolder extends ControlListAdapter.ControlViewHolder {
     }
 
     @Override
+    public void setReorderMode(boolean enabled) {
+        super.setReorderMode(enabled);
+        seekBar.setEnabled(!enabled);
+    }
+
+    @Override
     protected void bindItem(final ControlItem item) {
         super.bindItem(item);
         seekBar.setOnColorChangeListener(new ColorSeekBar.OnColorChangeListener() {

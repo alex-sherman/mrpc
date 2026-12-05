@@ -63,4 +63,32 @@ class WearJsonTest {
         assertEquals("Office.dim", resp.path)
         assertEquals(0.5f, WearJson.asFloatState(resp.state)!!, 0.0001f)
     }
+
+    @Test
+    fun buildWatchRows_pairsCompactTilesAndKeepsSlidersFullWidth() {
+        val controls = listOf(
+            ControlItem(path = "a.light", name = "A", type = ControlType.toggle),
+            ControlItem(path = "b.light", name = "B", type = ControlType.button),
+            ControlItem(path = "c.light", name = "C", type = ControlType.toggle),
+            ControlItem(path = "d.dim", name = "D", type = ControlType.slider),
+            ControlItem(path = "e.light", name = "E", type = ControlType.toggle),
+            ControlItem(path = "f.rgb", name = "F", type = ControlType.color)
+        )
+        val rows = buildWatchRows(controls)
+        assertEquals(4, rows.size)
+        val r0 = rows[0] as WatchRow.PairRow
+        assertEquals("A", r0.left.item.name)
+        assertEquals("B", r0.right?.item?.name)
+
+        val r1 = rows[1] as WatchRow.PairRow
+        assertEquals("C", r1.left.item.name)
+        assertNull(r1.right)
+
+        val r2 = rows[2] as WatchRow.FullRow
+        assertEquals("D", r2.control.item.name)
+
+        val r3 = rows[3] as WatchRow.PairRow
+        assertEquals("E", r3.left.item.name)
+        assertEquals("F", r3.right?.item?.name)
+    }
 }

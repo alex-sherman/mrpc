@@ -9,6 +9,7 @@ import com.google.android.material.snackbar.Snackbar;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.ItemTouchHelper;
+import android.view.HapticFeedbackConstants;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -21,35 +22,30 @@ import io.asherman.enlight.control.ControlSwitchDAO;
 import io.asherman.enlight.dialog.AddControlDialog;
 import io.asherman.enlight.dialog.ImportControlDialog;
 import io.asherman.enlight.util.MRPCResponses;
-import io.asherman.enlight.util.Preferences;
 import io.asherman.enlight.wear.WearSyncManager;
-import com.google.gson.JsonElement;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 
 import net.vector57.android.mrpc.MRPCActivity;
-import net.vector57.mrpc.Message;
-import net.vector57.mrpc.Result;
-
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 
 public class MainActivity extends MRPCActivity {
 
-    private static String TAG = "MainActivity";
+    private static final String TAG = "MainActivity";
 
     private CoordinatorLayout rootView;
     private RecyclerView recyclerView;
+    private ControlListAdapter adapter;
     private ItemTouchHelper reorderHelper;
+    private boolean isReorderMode = false;
     private MenuItem menuItemConfirm;
     private MenuItem menuItemAdd;
     private MenuItem menuItemRefresh;
     private static MainActivity single;
 
     public static void notifyDataSetChanged() {
-        if(single != null && single.recyclerView != null)
+        if (single != null && single.recyclerView != null && single.recyclerView.getAdapter() != null) {
             single.recyclerView.getAdapter().notifyDataSetChanged();
+        }
     }
 
     @Override
@@ -64,7 +60,8 @@ public class MainActivity extends MRPCActivity {
         recyclerView.setHasFixedSize(true);
         recyclerView.setLayoutManager(new GridLayoutManager(this, 3));
 
-        recyclerView.setAdapter(new ControlListAdapter(ControlSwitchDAO.getControls(this)));
+        adapter = new ControlListAdapter(ControlSwitchDAO.getControls(this));
+        recyclerView.setAdapter(adapter);
     }
 
     @Override
@@ -78,9 +75,35 @@ public class MainActivity extends MRPCActivity {
         final Context ctx = this;
         reorderHelper = new ItemTouchHelper(
             new ItemTouchHelper.SimpleCallback(
-                    ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT | ItemTouchHelper.UP | ItemTouchHelper.DOWN, // Drag direction
-                    ItemTouchHelper.RIGHT |ItemTouchHelper.RIGHT  // Swipe direction
+                    ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT | ItemTouchHelper.UP | ItemTouchHelper.DOWN,
+                    ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT
             ) {
+
+                @Override
+                public float getSwipeThreshold(RecyclerView.ViewHolder viewHolder) {
+                    return 0.25f;
+                }
+
+                @Override
+                public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                    super.onSelectedChanged(viewHolder, actionState);
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        viewHolder.itemView.setScaleX(1.06f);
+                        viewHolder.itemView.setScaleY(1.06f);
+                        viewHolder.itemView.setAlpha(0.85f);
+                    }
+                }
+
+                @Override
+                public void clearView(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+                    super.clearView(recyclerView, viewHolder);
+                    float scale = isReorderMode ? 0.94f : 1.0f;
+                    viewHolder.itemView.setScaleX(scale);
+                    viewHolder.itemView.setScaleY(scale);
+                    viewHolder.itemView.setAlpha(1.0f);
+                    ControlSwitchDAO.saveControls(ctx);
+                }
 
                 @Override
                 public boolean onMove(
@@ -88,28 +111,33 @@ public class MainActivity extends MRPCActivity {
                         RecyclerView.ViewHolder viewHolder,
                         RecyclerView.ViewHolder target
                 ) {
-                    int selected = viewHolder.getAdapterPosition();
-                    int destination = target.getAdapterPosition();
-                    ControlSwitchDAO.addControl(ctx, destination, ControlSwitchDAO.removeControl(ctx, selected));
-                    recyclerView.getAdapter().notifyItemMoved(selected, destination);
+                    int selected = viewHolder.getBindingAdapterPosition();
+                    int destination = target.getBindingAdapterPosition();
+                    if (selected == RecyclerView.NO_POSITION || destination == RecyclerView.NO_POSITION) {
+                        return false;
+                    }
+                    ControlSwitchDAO.moveControl(ctx, selected, destination);
+                    adapter.notifyItemMoved(selected, destination);
                     return true;
                 }
 
                 @Override
                 public void onSwiped(RecyclerView.ViewHolder viewHolder, int swipeDir) {
-
-                    final int index = recyclerView.getChildAdapterPosition(viewHolder.itemView);
+                    final int index = viewHolder.getBindingAdapterPosition();
+                    if (index == RecyclerView.NO_POSITION) {
+                        return;
+                    }
                     final ControlItem removed = ControlSwitchDAO.removeControl(ctx, index);
+                    adapter.notifyItemRemoved(index);
 
-                    recyclerView.getAdapter().notifyItemRemoved(index);
-
-                    Snackbar.make(rootView, "Deleted switch", Snackbar.LENGTH_LONG)
+                    Snackbar.make(rootView, "Deleted " + removed.name, Snackbar.LENGTH_LONG)
                             .setAction("UNDO", new View.OnClickListener() {
                                 @Override
                                 public void onClick(View view) {
-                                    ControlSwitchDAO.addControl(ctx, index, removed);
-                                    recyclerView.getAdapter().notifyDataSetChanged();
-                                    Snackbar.make(rootView, "Switch Restored", Snackbar.LENGTH_SHORT).show();
+                                    int restoreIndex = Math.min(index, ControlSwitchDAO.getControls(ctx).size());
+                                    ControlSwitchDAO.addControl(ctx, restoreIndex, removed);
+                                    adapter.notifyItemInserted(restoreIndex);
+                                    Snackbar.make(rootView, "Restored " + removed.name, Snackbar.LENGTH_SHORT).show();
                                 }
                             })
                             .show();
@@ -145,8 +173,8 @@ public class MainActivity extends MRPCActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         IntentResult result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
-        if(result != null) {
-            if(result.getContents() == null) {
+        if (result != null) {
+            if (result.getContents() == null) {
                 Toast.makeText(this, "Cancelled", Toast.LENGTH_LONG).show();
             } else {
                 ImportControlDialog.create(getFragmentManager(), result.getContents());
@@ -161,8 +189,11 @@ public class MainActivity extends MRPCActivity {
         int id = item.getItemId();
         if (id == R.id.refresh) {
             MRPCResponses.queryServiceMap(this, null);
-            for(int i = 0; i < recyclerView.getChildCount(); i++) {
-                ((ControlListAdapter.ControlViewHolder)recyclerView.findViewHolderForLayoutPosition(i)).queryControlState();
+            for (int i = 0; i < recyclerView.getChildCount(); i++) {
+                RecyclerView.ViewHolder vh = recyclerView.findViewHolderForLayoutPosition(i);
+                if (vh instanceof ControlListAdapter.ControlViewHolder) {
+                    ((ControlListAdapter.ControlViewHolder) vh).queryControlState();
+                }
             }
             return true;
         } else if (id == R.id.scanlayout) {
@@ -179,19 +210,30 @@ public class MainActivity extends MRPCActivity {
             AddControlDialog.create(MRPCResponses.serviceMap, getFragmentManager());
             return true;
         } else if (id == R.id.confirm) {
+            isReorderMode = false;
             menuItemConfirm.setVisible(false);
             menuItemAdd.setVisible(true);
             menuItemRefresh.setVisible(true);
             reorderHelper.attachToRecyclerView(null);
+            adapter.setReorderMode(false);
+            ControlSwitchDAO.saveControls(this);
+            if (getSupportActionBar() != null) {
+                getSupportActionBar().setSubtitle(null);
+            }
             return true;
         } else if (id == R.id.devices) {
             startActivity(new Intent(this, DeviceBrowserActivity.class));
             return true;
         } else if (id == R.id.reorder) {
+            isReorderMode = true;
             menuItemConfirm.setVisible(true);
             menuItemAdd.setVisible(false);
             menuItemRefresh.setVisible(false);
+            adapter.setReorderMode(true);
             reorderHelper.attachToRecyclerView(recyclerView);
+            if (getSupportActionBar() != null) {
+                getSupportActionBar().setSubtitle("Hold & drag • Swipe to delete");
+            }
             return true;
         } else if (id == R.id.preferences) {
             startActivity(new Intent(this, EnlightPreferenceActivity.class));

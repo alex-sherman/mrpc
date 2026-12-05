@@ -36,6 +36,13 @@ public class ButtonViewHolder extends ControlListAdapter.ControlViewHolder {
         });
     }
 
+    @Override
+    public void setReorderMode(boolean enabled) {
+        super.setReorderMode(enabled);
+        group_button.setEnabled(!enabled);
+        group_button.setClickable(!enabled);
+    }
+
     // Buttons don't have state
     @Override
     public void queryControlState() { }

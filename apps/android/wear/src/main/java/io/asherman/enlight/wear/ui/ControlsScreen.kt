@@ -3,6 +3,7 @@ package io.asherman.enlight.wear.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.ExperimentalWearFoundationApi
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.itemsIndexed
+import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.rememberActiveFocusRequester
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
@@ -57,13 +59,16 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.scrollAway
+import com.google.gson.JsonElement
 import io.asherman.enlight.wear.R
 import io.asherman.enlight.wear.data.ControlItem
 import io.asherman.enlight.wear.data.ControlType
+import io.asherman.enlight.wear.data.IndexedControl
+import io.asherman.enlight.wear.data.WatchRow
 import io.asherman.enlight.wear.data.WearJson
+import io.asherman.enlight.wear.data.buildWatchRows
 import io.asherman.enlight.wear.ui.theme.AshermanCard
 import io.asherman.enlight.wear.ui.theme.AshermanColors
-import com.google.gson.JsonElement
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalWearFoundationApi::class)
@@ -81,6 +86,7 @@ fun ControlsScreen(
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 1)
     val focusRequester = rememberActiveFocusRequester()
     val haptics = LocalHapticFeedback.current
+    val rows = remember(uiState.controls) { buildWatchRows(uiState.controls) }
 
     Scaffold(
         timeText = {
@@ -96,8 +102,8 @@ fun ControlsScreen(
             ScalingLazyColumn(
                 state = listState,
                 autoCentering = AutoCenteringParams(itemIndex = 1),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .rotaryScrollable(
@@ -112,7 +118,7 @@ fun ControlsScreen(
                     )
                 }
 
-                if (uiState.controls.isEmpty()) {
+                if (rows.isEmpty()) {
                     item(key = "empty") {
                         EmptyControlsCard(
                             phoneConnected = uiState.phoneConnected,
@@ -121,52 +127,67 @@ fun ControlsScreen(
                         )
                     }
                 } else {
-                    itemsIndexed(
-                        items = uiState.controls,
-                        key = { index, item -> "$index:${item.path}:${item.type}" }
-                    ) { index, item ->
-                        val stateValue = uiState.states[item.path]
-                        val isPending = uiState.pendingPaths.contains(item.path)
-
-                        when (item.type) {
-                            ControlType.toggle -> ToggleControlCard(
-                                item = item,
-                                checked = WearJson.asBooleanState(stateValue) ?: false,
-                                isPending = isPending,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onToggle(item)
+                    items(
+                        items = rows,
+                        key = { it.key }
+                    ) { row ->
+                        when (row) {
+                            is WatchRow.PairRow -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    CompactTileSlot(
+                                        entry = row.left,
+                                        stateValue = uiState.states[row.left.item.path],
+                                        isPending = uiState.pendingPaths.contains(row.left.item.path),
+                                        onToggle = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onToggle(it)
+                                        },
+                                        onButton = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onButton(it)
+                                        },
+                                        onOpenColor = onOpenColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val right = row.right
+                                    if (right != null) {
+                                        CompactTileSlot(
+                                            entry = right,
+                                            stateValue = uiState.states[right.item.path],
+                                            isPending = uiState.pendingPaths.contains(right.item.path),
+                                            onToggle = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onToggle(it)
+                                            },
+                                            onButton = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onButton(it)
+                                            },
+                                            onOpenColor = onOpenColor,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
-                            )
+                            }
 
-                            ControlType.button -> ButtonControlCard(
-                                item = item,
-                                isPending = isPending,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onButton(item)
-                                }
-                            )
-
-                            ControlType.slider -> SliderControlCard(
-                                item = item,
-                                progress = WearJson.asFloatState(stateValue) ?: 0f,
-                                isPending = isPending,
-                                onStep = { next ->
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSliderStep(item, next)
-                                },
-                                onOpenDetail = { onOpenSlider(index) }
-                            )
-
-                            ControlType.color -> ColorControlCard(
-                                item = item,
-                                stateValue = stateValue,
-                                isPending = isPending,
-                                onClick = { onOpenColor(index) }
-                            )
-
-                            null -> Unit
+                            is WatchRow.FullRow -> {
+                                val item = row.control.item
+                                SliderControlCard(
+                                    item = item,
+                                    progress = WearJson.asFloatState(uiState.states[item.path]) ?: 0f,
+                                    isPending = uiState.pendingPaths.contains(item.path),
+                                    onStep = { next ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSliderStep(item, next)
+                                    },
+                                    onOpenDetail = { onOpenSlider(row.control.index) }
+                                )
+                            }
                         }
                     }
 
@@ -212,6 +233,44 @@ fun ControlsScreen(
 }
 
 @Composable
+private fun CompactTileSlot(
+    entry: IndexedControl,
+    stateValue: JsonElement?,
+    isPending: Boolean,
+    onToggle: (ControlItem) -> Unit,
+    onButton: (ControlItem) -> Unit,
+    onOpenColor: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (entry.item.type) {
+        ControlType.toggle -> CompactToggleTile(
+            item = entry.item,
+            checked = WearJson.asBooleanState(stateValue) ?: false,
+            isPending = isPending,
+            onClick = { onToggle(entry.item) },
+            modifier = modifier
+        )
+
+        ControlType.button -> CompactButtonTile(
+            item = entry.item,
+            isPending = isPending,
+            onClick = { onButton(entry.item) },
+            modifier = modifier
+        )
+
+        ControlType.color -> CompactColorTile(
+            item = entry.item,
+            stateValue = stateValue,
+            isPending = isPending,
+            onClick = { onOpenColor(entry.index) },
+            modifier = modifier
+        )
+
+        else -> Spacer(modifier = modifier)
+    }
+}
+
+@Composable
 private fun HeaderStatusRow(
     phoneConnected: Boolean,
     isSyncing: Boolean
@@ -238,11 +297,11 @@ private fun HeaderStatusRow(
             text = "ENLIGHT",
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             letterSpacing = 1.2.sp,
             color = AshermanColors.GreenBright
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Box(
             modifier = Modifier
                 .size(6.dp)
@@ -253,154 +312,173 @@ private fun HeaderStatusRow(
         Text(
             text = statusText,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             color = AshermanColors.TextMuted
         )
     }
 }
 
 @Composable
-private fun ToggleControlCard(
+private fun CompactToggleTile(
     item: ControlItem,
     checked: Boolean,
     isPending: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     AshermanCard(
         active = checked,
         onClick = onClick,
         role = Role.Switch,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.height(64.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.title3,
-                    color = if (checked) Color.White else AshermanColors.TextHeading,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+            Text(
+                text = item.name,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (checked) Color.White else AshermanColors.TextHeading,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    indicatorColor = AshermanColors.GreenBright,
+                    trackColor = AshermanColors.BgCanvas,
+                    strokeWidth = 1.8.dp
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+            } else {
                 Text(
                     text = if (checked) "ON" else "OFF",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (checked) AshermanColors.GreenBright else AshermanColors.TextMuted
                 )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            if (isPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                AshermanSwitchPill(checked = checked)
             }
         }
     }
 }
 
 @Composable
-private fun AshermanSwitchPill(checked: Boolean) {
-    val trackColor = if (checked) AshermanColors.GreenDark else AshermanColors.BgCanvas
-    val borderColor = if (checked) AshermanColors.GreenBright else AshermanColors.BorderSubtle
-    val thumbColor = if (checked) AshermanColors.GreenBright else AshermanColors.TextMuted
-
-    Box(
-        modifier = Modifier
-            .width(34.dp)
-            .height(20.dp)
-            .clip(RoundedCornerShape(50))
-            .background(trackColor)
-            .border(1.dp, borderColor, RoundedCornerShape(50))
-            .padding(3.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
-                .clip(CircleShape)
-                .background(thumbColor)
-        )
-    }
-}
-
-@Composable
-private fun ButtonControlCard(
+private fun CompactButtonTile(
     item: ControlItem,
     isPending: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val subtitle = item.formattedArgument() ?: "Trigger"
+    val subtitle = (item.formattedArgument() ?: "Trigger").uppercase()
     AshermanCard(
         active = false,
         onClick = onClick,
         role = Role.Button,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.height(64.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.title3,
-                    color = AshermanColors.TextHeading,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = AshermanColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
+            Text(
+                text = item.name,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = AshermanColors.TextHeading,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(3.dp))
             if (isPending) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(11.dp),
                     indicatorColor = AshermanColors.GreenBright,
                     trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 2.dp
+                    strokeWidth = 1.8.dp
+                )
+            } else {
+                Text(
+                    text = subtitle,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AshermanColors.GreenBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactColorTile(
+    item: ControlItem,
+    stateValue: JsonElement?,
+    isPending: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rgb = WearJson.asRgbState(stateValue)
+    val swatchColor = if (rgb != null) {
+        Color(rgb[0], rgb[1], rgb[2], 1f)
+    } else {
+        AshermanColors.GreenBright
+    }
+
+    AshermanCard(
+        active = false,
+        onClick = onClick,
+        role = Role.Button,
+        modifier = modifier.height(64.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = item.name,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = AshermanColors.TextHeading,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    indicatorColor = AshermanColors.GreenBright,
+                    trackColor = AshermanColors.BgCanvas,
+                    strokeWidth = 1.8.dp
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(11.dp)
                         .clip(CircleShape)
-                        .background(AshermanColors.BgCanvas)
-                        .border(1.dp, AshermanColors.GreenPrimary, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_bolt),
-                        contentDescription = subtitle,
-                        tint = AshermanColors.GreenBright,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                        .background(swatchColor)
+                        .border(1.dp, AshermanColors.BorderSubtle, CircleShape)
+                )
             }
         }
     }
@@ -472,7 +550,6 @@ private fun SliderControlCard(
                     onClick = { onStep((clamped - 0.10f).coerceIn(0f, 1f)) }
                 )
 
-                // Track bar reflecting current level; tapping bar opens rotary crown dimmer.
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
@@ -536,80 +613,6 @@ private fun StepPillButton(
 }
 
 @Composable
-private fun ColorControlCard(
-    item: ControlItem,
-    stateValue: JsonElement?,
-    isPending: Boolean,
-    onClick: () -> Unit
-) {
-    val rgb = WearJson.asRgbState(stateValue)
-    val swatchColor = if (rgb != null) {
-        Color(rgb[0], rgb[1], rgb[2], 1f)
-    } else {
-        AshermanColors.GreenBright
-    }
-
-    AshermanCard(
-        active = false,
-        onClick = onClick,
-        role = Role.Button,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.title3,
-                    color = AshermanColors.TextHeading,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Color presets",
-                    fontSize = 11.sp,
-                    color = AshermanColors.TextMuted
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            if (isPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(swatchColor)
-                            .border(1.dp, AshermanColors.BorderSubtle, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_palette),
-                        contentDescription = "Color",
-                        tint = AshermanColors.TextMain,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun RefreshFooterChip(
     isSyncing: Boolean,
     onClick: () -> Unit
@@ -646,7 +649,7 @@ private fun RefreshFooterChip(
             contentColor = AshermanColors.TextHeading
         ),
         border = ChipDefaults.chipBorder(
-            borderStroke = androidx.compose.foundation.BorderStroke(1.dp, AshermanColors.GreenPrimary)
+            borderStroke = BorderStroke(1.dp, AshermanColors.GreenPrimary)
         ),
         modifier = Modifier
             .fillMaxWidth()
