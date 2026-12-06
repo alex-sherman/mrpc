@@ -21,7 +21,7 @@ namespace Json {
         Object(Object &source) : AMap<Value>(source) { };
         Object() { };
         Object* clone();
-        ~Object();
+        virtual ~Object();
     protected:
         virtual Value default_init();
     private:
@@ -33,7 +33,7 @@ namespace Json {
         Array(Array &source) : AList<Value>(source) { };
         Array() { };
         Array* clone();
-        ~Array();
+        virtual ~Array();
     private:
         Array(const Array&);
     };
@@ -42,7 +42,7 @@ namespace Json {
     public:
         Value(bool b) { type = JSON_BOOLEAN; valuebool = b; }
         Value(int i) { type = JSON_INT; valueint = i; }
-        Value(uint i) { type = JSON_INT; valueint = i; }
+        Value(unsigned int i) { type = JSON_INT; valueint = i; }
         Value(float i) { type = JSON_FLOAT; valuefloat = i; }
         Value(const char *s) : Value((char*)s) { }
         Value(char *s) {
@@ -95,7 +95,7 @@ namespace Json {
                     Serial.print("String free: ");
                     Serial.println(int(valuestring));
 #endif
-                    delete (char*)valuestring;
+                    free((void*)valuestring);
                     break;
                 case JSON_ARRAY:
                     delete valuearray;

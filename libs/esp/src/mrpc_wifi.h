@@ -8,6 +8,8 @@ namespace MRPC {
         void init();
         void poll();
         IPAddress localIP();
+        bool isConnected();
+        void setHostname(const char* hostname);
         static IPAddress ap_broadcast() {
             return IPAddress((uint32_t)ap_addr | ~(uint32_t)ap_netmask);
         }
@@ -19,7 +21,8 @@ namespace MRPC {
         void _onConnect(Json::Object &);
         void _onScanDone(Json::Object &);
         void setupWiFiAP(const char* password);
-        int failures;
+        int failures = 0;
+        unsigned long last_scan_attempt = 0;
         static IPAddress client_addr;
         static IPAddress client_netmask;
         static IPAddress ap_addr;

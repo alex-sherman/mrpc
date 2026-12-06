@@ -98,7 +98,7 @@ public:
     size_t write(uint8_t ch) { _length += 1; return 1; }
     size_t length() { return _length; }
 private:
-    size_t _length;
+    size_t _length = 0;
 };
 
 int Json::measure(Value value) {

@@ -14,13 +14,13 @@ namespace MRPC {
 
     class Publisher {
     public:
-        Publisher(PublisherMethod method, const char* path, uint interval)
+        Publisher(PublisherMethod method, const char* path, unsigned int interval)
         : method(method), interval(interval) {
             strncpy(this->path, path, sizeof(this->path));
         }
         PublisherMethod method;
         char path[64];
-        uint interval;
+        unsigned int interval;
         uint64_t last_called;
     };
 

@@ -23,7 +23,7 @@ namespace MRPC {
             return !Message::is_response(msg);
         }
         static bool is_response(Json::Object& msg) {
-            return msg["id"].isInt() && (msg["result"].isString() || msg["error"].isString());
+            return msg["id"].isInt() && (!msg["result"].isInvalid() || !msg["error"].isInvalid());
         }
         static bool is_valid(Json::Object& msg) {
             return msg["src"].isString() && msg["dst"].isString() && (Message::is_response(msg) || Message::is_request(msg));

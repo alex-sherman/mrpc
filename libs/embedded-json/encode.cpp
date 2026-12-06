@@ -28,9 +28,11 @@ public:
 };
 
 int Json::dump(Json::Value value, char* out, size_t size) {
-  JsonDumper stream(out, size);
+  if(!out || size == 0) return 0;
+  JsonDumper stream(out, size - 1);
   int length = Json::print(value, stream);
-  if(length > 0) out[length] = 0;
+  size_t term = (length > 0) ? ((size_t)length < size ? (size_t)length : size - 1) : 0;
+  out[term] = 0;
   return length;
 }
 
@@ -182,12 +184,14 @@ int printObject(Json::Object &value, Print *print)
 {
   int result = 0;
   result += print->print('{');
+  bool first = true;
   for(int i = 0; i < value.size(); i++) {
     KeyValuePair<Json::Value> kvp = value.get(i);
     if(kvp.value.isInvalid())
       continue;
-    if(i > 0)
+    if(!first)
       result += print->print(',');
+    first = false;
     result += printStringPtr(kvp.key, print);
     result += print->print(':');
     result += Json::print(kvp.value, *print);

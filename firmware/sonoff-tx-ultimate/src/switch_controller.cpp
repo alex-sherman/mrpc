@@ -1,0 +1,387 @@
+#include "switch_controller.h"
+
+SwitchController *SwitchController::instance = nullptr;
+
+static String buildPath(const char *target, const char *service) {
+    String p(target);
+    p += ".";
+    p += service;
+    return p;
+}
+
+void SwitchController::init() {
+    instance = this;
+
+    // Keep speaker amplifier off when unused.
+    pinMode(BoardPins::PA_POWER, OUTPUT);
+    digitalWrite(BoardPins::PA_POWER, LOW);
+
+    ConfigStore::load(cfg);
+
+    for (uint8_t i = 0; i < BoardPins::MAX_GANGS; i++) {
+        pinMode(BoardPins::RELAY[i], OUTPUT);
+        relayOn[i] = false;
+    }
+    if (cfg.detachedMode) {
+        for (uint8_t g = 0; g < cfg.gangCount; g++) {
+            int8_t r = cfg.relayMap[g];
+            if (r >= 0 && r < BoardPins::MAX_GANGS) {
+                relayOn[r] = true;
+            }
+        }
+    }
+    applyRelayOutputs();
+
+    haptic.init();
+    leds.init(&cfg);
+    touch.init(&cfg);
+
+    touch.setOnPress([this](uint8_t gang) {
+        leds.flashGang(gang, CRGB(0, 140, 220), 200);
+    });
+    touch.setOnTap([this](uint8_t gang) {
+        tapGang(gang);
+    });
+    touch.setOnLongPress([this](uint8_t gang) {
+        if (!cfg.detachedMode || gang >= cfg.gangCount) return;
+        int8_t r = cfg.relayMap[gang];
+        if (r >= 0 && r < BoardPins::MAX_GANGS) {
+            toggleRelay((uint8_t)r);
+            leds.flashGang(gang, relayOn[r] ? CRGB(12, 220, 105) : CRGB(255, 45, 0), 600);
+        }
+    });
+    touch.setOnSwipe([this](bool up) {
+        stepDim(up);
+    });
+    touch.setOnMultiTouch([this]() {
+        haptic.tap();
+        cfg.nightlight = !cfg.nightlight;
+        ConfigStore::save(cfg);
+        leds.flashGang(0, cfg.nightlight ? CRGB(255, 190, 60) : CRGB(40, 40, 80), 250);
+    });
+
+    registerServices();
+}
+
+void SwitchController::applyRelayOutputs() {
+    for (uint8_t i = 0; i < BoardPins::MAX_GANGS; i++) {
+        digitalWrite(BoardPins::RELAY[i], relayOn[i] ? HIGH : LOW);
+    }
+}
+
+bool SwitchController::isDirectRelayZone(uint8_t gang) const {
+    return gang < cfg.gangCount && !cfg.detachedMode &&
+           cfg.relayMap[gang] >= 0 && cfg.relayMap[gang] < BoardPins::MAX_GANGS;
+}
+
+void SwitchController::tapGang(uint8_t gang) {
+    if (gang >= cfg.gangCount) return;
+    if (isDirectRelayZone(gang)) {
+        uint8_t r = (uint8_t)cfg.relayMap[gang];
+        relayOn[r] = !relayOn[r];
+        applyRelayOutputs();
+        haptic.tap();
+        leds.flashGang(gang, relayOn[r] ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+        return;
+    }
+    setGangState(gang, !gangOn[gang]);
+}
+
+void SwitchController::setGangState(uint8_t gang, bool on) {
+    if (gang >= cfg.gangCount) return;
+    if (isDirectRelayZone(gang)) {
+        uint8_t r = (uint8_t)cfg.relayMap[gang];
+        relayOn[r] = on;
+        applyRelayOutputs();
+        haptic.tap();
+        leds.flashGang(gang, on ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+        return;
+    }
+    gangOn[gang] = on;
+
+    haptic.tap();
+    leds.flashGang(gang, on ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+
+    String path = buildPath(cfg.targets[gang], cfg.onService);
+    MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value(on));
+    if (res) {
+        res->when([this](Json::Value val, bool success, Json::Value ctx) {
+            if (!success || !ctx.isInt()) return;
+            int idx = ctx.asInt();
+            if (idx >= 0 && idx < BoardPins::MAX_GANGS && val.isBool()) {
+                gangOn[idx] = (bool)val.asBool();
+            }
+        }, Json::Value((int)gang));
+    }
+}
+
+void SwitchController::toggleRelay(uint8_t relayIdx) {
+    if (relayIdx >= BoardPins::MAX_GANGS) return;
+    setRelayState(relayIdx, !relayOn[relayIdx]);
+}
+
+void SwitchController::setRelayState(uint8_t relayIdx, bool on) {
+    if (relayIdx >= BoardPins::MAX_GANGS) return;
+    relayOn[relayIdx] = on;
+    applyRelayOutputs();
+    haptic.longPress();
+    for (uint8_t g = 0; g < cfg.gangCount; g++) {
+        if (cfg.relayMap[g] == (int8_t)relayIdx) {
+            leds.flashGang(g, on ? CRGB(12, 220, 105) : CRGB(255, 45, 0), 600);
+            break;
+        }
+    }
+}
+
+void SwitchController::stepDim(bool up) {
+    float delta = up ? cfg.dimStep : -cfg.dimStep;
+    setDimLevel(dimLevel + delta);
+}
+
+void SwitchController::setDimLevel(float level) {
+    float clamped = constrain(level, 0.05f, 1.0f);
+    dimLevel = roundf(clamped * 100.0f) / 100.0f;
+
+    haptic.swipe();
+    leds.showDimBar(dimLevel);
+
+    for (uint8_t i = 0; i < cfg.gangCount; i++) {
+        if (isDirectRelayZone(i)) continue;
+        if (!gangOn[i]) {
+            gangOn[i] = true;
+            String onPath = buildPath(cfg.targets[i], cfg.onService);
+            MRPC::rpc(onPath.c_str(), Json::Value(true));
+        }
+        String dimPath = buildPath(cfg.targets[i], cfg.dimService);
+        MRPC::rpc(dimPath.c_str(), Json::Value(dimLevel));
+    }
+}
+
+void SwitchController::saveAndApplyConfig() {
+    ConfigStore::save(cfg);
+    applyRelayOutputs();
+}
+
+void SwitchController::setOtaProgress(uint8_t percent) {
+    leds.setOtaProgress(percent);
+    leds.poll(gangOn, relayOn, MRPC::is_connected());
+}
+
+void SwitchController::queryGangState(uint8_t gang) {
+    if (gang >= cfg.gangCount || isDirectRelayZone(gang)) return;
+    String path = buildPath(cfg.targets[gang], cfg.onService);
+    MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value());
+    if (res) {
+        res->when([this](Json::Value val, bool success, Json::Value ctx) {
+            if (!success || !ctx.isInt()) return;
+            int idx = ctx.asInt();
+            if (idx >= 0 && idx < BoardPins::MAX_GANGS && val.isBool()) {
+                gangOn[idx] = (bool)val.asBool();
+            }
+        }, Json::Value((int)gang));
+    }
+}
+
+void SwitchController::pollStateSync() {
+    bool connected = MRPC::is_connected();
+    unsigned long now = millis();
+
+    if (connected && !wasConnected) {
+        syncPending = true;
+        syncCursor = 0;
+        lastSyncStepMs = 0;
+        lastSyncCycleMs = now;
+    }
+    wasConnected = connected;
+
+    if (!connected) return;
+
+    if (!syncPending && (now - lastSyncCycleMs >= 30000)) {
+        syncPending = true;
+        syncCursor = 0;
+        lastSyncCycleMs = now;
+    }
+
+    if (syncPending && (lastSyncStepMs == 0 || (now - lastSyncStepMs >= 180))) {
+        if (syncCursor < cfg.gangCount) {
+            queryGangState(syncCursor++);
+            lastSyncStepMs = now;
+        } else {
+            syncPending = false;
+        }
+    }
+}
+
+void SwitchController::poll() {
+    touch.poll();
+    haptic.poll();
+    pollStateSync();
+    leds.poll(gangOn, relayOn, MRPC::is_connected());
+}
+
+void SwitchController::registerServices() {
+    MRPC::create_service("light", &SwitchController::svcLight);
+    MRPC::create_service("gang", &SwitchController::svcGang);
+    MRPC::create_service("dim", &SwitchController::svcDim);
+    MRPC::create_service("relay", &SwitchController::svcRelay);
+    MRPC::create_service("config", &SwitchController::svcConfig);
+    MRPC::create_service("reboot", &SwitchController::svcReboot);
+}
+
+Json::Value SwitchController::svcLight(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    int8_t r = self->cfg.relayMap[0];
+    uint8_t relayIdx = (r >= 0 && r < BoardPins::MAX_GANGS) ? (uint8_t)r : 0;
+    if (arg.isBool()) {
+        self->relayOn[relayIdx] = (bool)arg.asBool();
+        self->applyRelayOutputs();
+    }
+    return self->relayOn[relayIdx];
+}
+
+Json::Value SwitchController::svcGang(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    if (arg.isInt()) {
+        int idx = arg.asInt();
+        if (idx < 0 || idx >= self->cfg.gangCount) {
+            success = false;
+            return "invalid gang index";
+        }
+        self->tapGang((uint8_t)idx);
+        return self->gangOn[idx];
+    }
+    if (arg.isArray() && arg.asArray().size() >= 2 && arg.asArray()[0].isInt() && arg.asArray()[1].isBool()) {
+        int idx = arg.asArray()[0].asInt();
+        if (idx < 0 || idx >= self->cfg.gangCount) {
+            success = false;
+            return "invalid gang index";
+        }
+        self->setGangState((uint8_t)idx, (bool)arg.asArray()[1].asBool());
+        return self->gangOn[idx];
+    }
+
+    Json::Array &arr = *new Json::Array();
+    for (uint8_t i = 0; i < self->cfg.gangCount; i++) {
+        int8_t r = self->cfg.relayMap[i];
+        Json::Object &g = *new Json::Object();
+        g["index"] = (int)i;
+        g["target"] = self->cfg.targets[i];
+        g["on"] = self->isDirectRelayZone(i) ? self->relayOn[r] : self->gangOn[i];
+        g["relay_index"] = (int)r;
+        g["relay"] = (r >= 0 && r < BoardPins::MAX_GANGS) ? self->relayOn[r] : false;
+        arr.append(g);
+    }
+    return arr;
+}
+
+Json::Value SwitchController::svcDim(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    if (arg.isFloat()) {
+        self->setDimLevel(arg.asFloat());
+    } else if (arg.isInt()) {
+        int v = arg.asInt();
+        self->setDimLevel(v > 1 ? (float)v / 100.0f : (float)v);
+    }
+    return self->dimLevel;
+}
+
+Json::Value SwitchController::svcRelay(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    if (arg.isInt()) {
+        int idx = arg.asInt();
+        if (idx < 0 || idx >= BoardPins::MAX_GANGS) {
+            success = false;
+            return "invalid relay index";
+        }
+        self->toggleRelay((uint8_t)idx);
+        return self->relayOn[idx];
+    }
+    if (arg.isArray() && arg.asArray().size() >= 2 && arg.asArray()[0].isInt() && arg.asArray()[1].isBool()) {
+        int idx = arg.asArray()[0].asInt();
+        if (idx < 0 || idx >= BoardPins::MAX_GANGS) {
+            success = false;
+            return "invalid relay index";
+        }
+        self->setRelayState((uint8_t)idx, (bool)arg.asArray()[1].asBool());
+        return self->relayOn[idx];
+    }
+
+    Json::Array &arr = *new Json::Array();
+    for (uint8_t i = 0; i < BoardPins::MAX_GANGS; i++) {
+        arr.append(self->relayOn[i]);
+    }
+    return arr;
+}
+
+Json::Value SwitchController::svcConfig(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    if (arg.isObject()) {
+        Json::Object &obj = arg.asObject();
+        SwitchConfig &c = self->cfg;
+        if (obj["gang_count"].isInt()) {
+            int g = obj["gang_count"].asInt();
+            if (g >= 1 && g <= BoardPins::MAX_GANGS) c.gangCount = (uint8_t)g;
+        }
+        if (obj["targets"].isArray()) {
+            Json::Array &arr = obj["targets"].asArray();
+            for (int i = 0; i < arr.size() && i < BoardPins::MAX_GANGS; i++) {
+                if (arr[i].isString() && strlen(arr[i].asString()) > 0) {
+                    strncpy(c.targets[i], arr[i].asString(), sizeof(c.targets[i]) - 1);
+                    c.targets[i][sizeof(c.targets[i]) - 1] = 0;
+                }
+            }
+        }
+        if (obj["relay_map"].isArray()) {
+            Json::Array &arr = obj["relay_map"].asArray();
+            for (int i = 0; i < arr.size() && i < BoardPins::MAX_GANGS; i++) {
+                if (arr[i].isInt()) {
+                    int r = arr[i].asInt();
+                    c.relayMap[i] = (r >= 0 && r < BoardPins::MAX_GANGS) ? (int8_t)r : -1;
+                }
+            }
+        }
+        if (obj["on_service"].isString() && strlen(obj["on_service"].asString()) > 0) {
+            strncpy(c.onService, obj["on_service"].asString(), sizeof(c.onService) - 1);
+            c.onService[sizeof(c.onService) - 1] = 0;
+        }
+        if (obj["dim_service"].isString() && strlen(obj["dim_service"].asString()) > 0) {
+            strncpy(c.dimService, obj["dim_service"].asString(), sizeof(c.dimService) - 1);
+            c.dimService[sizeof(c.dimService) - 1] = 0;
+        }
+        if (obj["dim_step"].isFloat()) {
+            c.dimStep = constrain(obj["dim_step"].asFloat(), 0.02f, 0.50f);
+        }
+        if (obj["invert_zones"].isBool()) c.invertZones = obj["invert_zones"].asBool();
+        if (obj["invert_swipe"].isBool()) c.invertSwipe = obj["invert_swipe"].asBool();
+        if (obj["nightlight"].isBool()) c.nightlight = obj["nightlight"].asBool();
+        if (obj["led_brightness"].isInt()) {
+            c.ledBrightness = (uint8_t)constrain(obj["led_brightness"].asInt(), 8, 255);
+        }
+        if (obj["long_press_ms"].isInt()) {
+            c.longPressMs = (uint16_t)constrain(obj["long_press_ms"].asInt(), 500, 10000);
+        }
+        if (obj["detached_mode"].isBool()) c.detachedMode = obj["detached_mode"].asBool();
+        self->saveAndApplyConfig();
+    }
+
+    return MRPC::settings()["tx"].asObject().clone();
+}
+
+Json::Value SwitchController::svcReboot(Json::Value &arg, bool &success) {
+    if (arg.isBool() && arg.asBool()) {
+        delay(100);
+        ESP.restart();
+        return true;
+    }
+    return false;
+}

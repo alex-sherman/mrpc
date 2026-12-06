@@ -1,24 +1,32 @@
 #include "mrpc.h"
 #include <EEPROM.h>
 #include "message.h"
-//#include "spi_flash.h"
 #include "mrpc_wifi.h"
 
 using namespace MRPC;
 
 Json::Value doRPC(Path path, Json::Value value, bool &success);
 
-MRPCWifi mrpcWifi;
-Json::Object *eepromJSON = NULL;
-UUID *_guid = NULL;
-bool validWifiSettings();
-int Message::id = 0;
-char eeprom_buffer[1024];
+namespace MRPC {
+    unsigned int led_indicator = LED_BUILTIN;
+}
+
+static MRPCWebServer webserver;
+static AMap<Service*> services;
+static AMap<Publisher *> publishers;
+static MRPC::UDPTransport* transport = nullptr;
+static AMap<Result*> results;
+static AMap<RequestCache> responded;
+
+static MRPCWifi mrpcWifi;
+static Json::Object *eepromJSON = NULL;
+static UUID *_guid = NULL;
+int Message::id = 1;
+static char eeprom_buffer[2048];
 
 Json::Value reset_service(Json::Value &value, bool &success) {
     if(value.isBool() && value.asBool()) {
-        eepromJSON = new Json::Object();
-        save_settings();
+        reset_settings();
         ESP.restart();
         return true;
     }
@@ -67,7 +75,7 @@ Json::Value alias_service(Json::Value &value, bool &success) {
     else if(value.isString()) {
         bool add = true;
         for(auto &alias : settings()["aliases"].asArray()) {
-            if(strcmp(alias.asString(), value.asString()) == 0) {
+            if(alias.isString() && strcmp(alias.asString(), value.asString()) == 0) {
                 add = false;
                 break;
             }
@@ -105,13 +113,35 @@ UUID &MRPC::guid() {
     return *_guid;
 }
 
-void MRPC::init(int port) {
-    mrpcWifi.init();
+void MRPC::set_hostname(const char* hostname) {
+    mrpcWifi.setHostname(hostname);
+}
+
+bool MRPC::is_connected() {
+    return mrpcWifi.isConnected();
+}
+
+IPAddress MRPC::local_ip() {
+    return mrpcWifi.localIP();
+}
+
+MRPCWebServer &MRPC::web_server() {
+    return webserver;
+}
+
+void MRPC::init(int port, bool register_default_web_root) {
     EEPROM.begin(sizeof(eeprom_buffer));
+    if (settings()["aliases"].isArray() && settings()["aliases"].asArray().size() > 0) {
+        Json::Value &first = settings()["aliases"].asArray()[0];
+        if (first.isString() && strlen(first.asString()) > 0) {
+            mrpcWifi.setHostname(first.asString());
+        }
+    }
+    mrpcWifi.init();
     Serial.println();
-    webserver.init();
+    webserver.init(register_default_web_root);
     transport = new UDPTransport(port);
-    Message::id = 0;
+    Message::id = 1;
     if(!settings()["aliases"].isArray())
         settings()["aliases"] = new Json::Array();
     Serial.print("Device UUID: ");
@@ -130,8 +160,8 @@ void MRPC::init(int port) {
     Serial.println(mrpcWifi.localIP());
 }
 
-String inputString = "";
-boolean stringComplete = false;
+static String inputString = "";
+static boolean stringComplete = false;
 void handleSerialRPC() {
     while (Serial.available()) {
         char inChar = (char)Serial.read();
@@ -143,13 +173,14 @@ void handleSerialRPC() {
         String pathString = "*.";
         String valueString = "";
         int i = 0;
-        for(; i < inputString.length() && inputString[i] != '\n'; i++) {
+        for(; i < (int)inputString.length() && inputString[i] != '\n'; i++) {
             if(inputString[i] == '(')
                 break;
-            pathString += inputString[i];
+            if(inputString[i] != '\r')
+                pathString += inputString[i];
         }
         i++;
-        for(; i < inputString.length() && inputString[i] != '\n'; i++) {
+        for(; i < (int)inputString.length() && inputString[i] != '\n'; i++) {
             if(inputString[i] == ')')
                 break;
             valueString += inputString[i];
@@ -171,11 +202,25 @@ void MRPC::poll() {
     handleSerialRPC();
     webserver.poll();
     mrpcWifi.poll();
-    bool output = false;
+
+    unsigned long now = millis();
     for(auto &kvp : results) {
-        if(kvp.valid && kvp.value.stale()) {
+        if(!kvp.valid) continue;
+        Result *res = kvp.value;
+        if(!res) {
             kvp.valid = false;
-            kvp.value.data.free_parsed();
+            continue;
+        }
+        if(res->stale()) {
+            kvp.valid = false;
+            res->cleanup();
+            res->data.free_parsed();
+            delete res;
+            kvp.value = nullptr;
+        } else if (!res->completed && res->retries_left > 0 && res->packet_buf && (now - res->last_sent >= 150)) {
+            transport->send_raw(res->packet_buf, res->packet_len);
+            res->retries_left--;
+            res->last_sent = now;
         }
     }
 
@@ -200,15 +245,6 @@ void MRPC::poll() {
     }
 }
 
-void eeprom_write(int ee, char *src, size_t length)
-{
-    const byte* p = (const byte*)(const void*)src;
-    unsigned int i;
-    for (i = 0; i < length; i++) {
-        EEPROM.write(ee++, *p++);
-    }
-}
-
 void eeprom_read_string(int ee, char *dst, size_t length)
 {
     byte* p = (byte*)(void*)dst;
@@ -216,11 +252,14 @@ void eeprom_read_string(int ee, char *dst, size_t length)
     for (i = 0; i < length; i++) {
         byte r = EEPROM.read(ee++);
         *p++ = r;
-        if(r == 0)
+        if(r == 0 || r == 0xFF) {
+            *(p - 1) = 0;
             break;
+        }
     }
     for(; i < length; i++)
         *p++ = 0;
+    if (length > 0) dst[length - 1] = 0;
 }
 
 Json::Object &MRPC::settings() {
@@ -231,6 +270,7 @@ Json::Object &MRPC::settings() {
             eepromJSON = &output.asObject();
         }
         else {
+            output.free_parsed();
             eepromJSON = new Json::Object();
         }
     }
@@ -244,11 +284,12 @@ void MRPC::save_settings() {
     EEPROM.commit();
 }
 
-bool validWifiSettings() {
-    if(!settings()["wifi"].isObject()) return false;
-    Json::Object &wifi_settings = settings()["wifi"].asObject();
-    if(!wifi_settings["ssid"].isString() || !wifi_settings["password"].isString()) return false;
-    return true;
+void MRPC::reset_settings() {
+    if (eepromJSON != NULL) {
+        delete eepromJSON;
+    }
+    eepromJSON = new Json::Object();
+    save_settings();
 }
 
 Service &MRPC::create_service(const char* name, ServiceMethod method) {
@@ -257,7 +298,7 @@ Service &MRPC::create_service(const char* name, ServiceMethod method) {
     return *service;
 }
 
-Publisher &MRPC::create_publisher(const char* name, PublisherMethod method, const char *path, long interval) {
+Publisher &MRPC::create_publisher(const char* name, PublisherMethod method, const char *path, unsigned int interval) {
     Publisher *publisher = new Publisher(method, path, interval);
     publishers[name] = publisher;
     return *publisher;
@@ -276,8 +317,10 @@ Json::Value doRPC(Path path, Json::Value value, bool &success) {
 void MRPC::on_recv(Json::Object &msg, UDPEndpoint from) {
     struct UDPEndpoint dst;
     dst = {from.ip, 50123};
-    if(Message::is_request(msg) && !responded[msg["src"].asString()].already_responded(msg["id"].asInt())) {
-        responded[msg["src"].asString()].add_response(msg["id"].asInt());
+    if(Message::is_request(msg) && (!msg["id"].isInt() || !responded[msg["src"].asString()].already_responded(msg["id"].asInt()))) {
+        if(msg["id"].isInt()) {
+            responded[msg["src"].asString()].add_response(msg["id"].asInt());
+        }
         Path path = Path(msg["dst"].asString());
         bool success = true;
         Json::Value response_value = doRPC(path, msg["value"], success);
@@ -296,11 +339,13 @@ void MRPC::on_recv(Json::Object &msg, UDPEndpoint from) {
             delete &response;
         }
     }
-    else if(Message::is_response(msg)) {
+    else if(Message::is_response(msg) && strcmp(msg["dst"].asString(), guid().chars) == 0) {
         if(results.has(msg["id"].asInt())) {
-            Result &result = results[msg["id"].asInt()];
-            bool failure = msg["result"].type == JSON_INVALID;
-            result.resolve(failure ? msg["error"] : msg["result"], failure);
+            Result *result = results[msg["id"].asInt()];
+            if (result) {
+                bool failure = msg["result"].type == JSON_INVALID;
+                result->resolve(failure ? msg["error"] : msg["result"], !failure);
+            }
         }
     }
 }
@@ -309,9 +354,39 @@ Result *MRPC::rpc(const char* path, Json::Value value) {
     int id = Message::id++;
     Json::Object &msg = Message::Create(id, guid().chars, path);
     msg["value"] = value;
-    transport->send(msg);
-    //Don't delete the value we passed in
+
+    Result **slot = results.get_create(id);
+    if (*slot) {
+        (*slot)->cleanup();
+        (*slot)->data.free_parsed();
+        delete *slot;
+    }
+    Result *res = new Result();
+    *slot = res;
+    res->timestamp = millis();
+    res->completed = false;
+    res->success = false;
+
+    int measured = Json::measure(msg);
+    if (measured > 0) {
+        size_t len = (size_t)measured;
+        char *buf = (char*)malloc(len + 1);
+        if (buf) {
+            int written = Json::dump(msg, buf, len + 1);
+            if (written > 0) {
+                transport->send_raw(buf, (size_t)written);
+                res->packet_buf = buf;
+                res->packet_len = (size_t)written;
+                res->retries_left = 3;
+                res->last_sent = millis();
+            } else {
+                free(buf);
+            }
+        }
+    }
+
+    // Don't free the value the caller passed in
     msg["value"] = 0;
     delete &msg;
-    return results.get_create(id);
+    return res;
 }

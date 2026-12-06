@@ -1,0 +1,11 @@
+{
+  "name": "MRPC",
+  "version": "0.2.0",
+  "description": "Mesh RPC framework for ESP8266 and ESP32",
+  "keywords": "mrpc, rpc, mesh, home-automation",
+  "frameworks": "arduino",
+  "platforms": "*",
+  "dependencies": {
+    "Json": "*"
+  }
+}

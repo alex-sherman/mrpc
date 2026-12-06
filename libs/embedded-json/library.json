@@ -8,5 +8,5 @@
     "url": "https://github.com/alex-sherman/embedded-json"
   },
   "frameworks": "arduino",
-  "platforms": "atmelavr"
+  "platforms": "*"
 }

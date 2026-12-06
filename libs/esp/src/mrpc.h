@@ -21,19 +21,25 @@
 #endif
 
 namespace MRPC {
-    void init(int port = 50123);
+    void init(int port = 50123, bool register_default_web_root = true);
     void poll();
     Json::Object &settings();
     void save_settings();
+    void reset_settings();
+    void set_hostname(const char* hostname);
+    bool is_connected();
+    IPAddress local_ip();
+    MRPCWebServer &web_server();
+
     class UDPTransport;
     class Service;
     class Routing;
     class UUID;
 
     Service &create_service(const char* name, ServiceMethod method);
-    Publisher &create_publisher(const char *name, PublisherMethod method, const char *path, long interval);
+    Publisher &create_publisher(const char *name, PublisherMethod method, const char *path, unsigned int interval);
     void on_recv(Json::Object&, UDPEndpoint);
-    Result *rpc(const char* path, Json::Value value);
+    Result *rpc(const char* path, Json::Value value = Json::Value());
     void wait();
 
     UUID &guid();
@@ -42,9 +48,9 @@ namespace MRPC {
     private:
         static const int N = 10;
         int offset = 0;
-        int recv_ids[N];
+        int recv_ids[N] = {0};
     public:
-        long recv_millis;
+        unsigned long recv_millis = 0;
         bool already_responded(int id) {
             for(int i = 0; i < N; i++) {
                 if(recv_ids[i] == id)
@@ -62,14 +68,7 @@ namespace MRPC {
         }
     };
 
-    static MRPCWebServer webserver;
-    static uint led_indicator = LED_BUILTIN;
-    static AMap<Service*> services;
-    static AMap<Publisher *> publishers;
-    static MRPC::UDPTransport* transport;
-    static AMap<Result> results;
-    static AList<char*> aliases;
-    static AMap<RequestCache> responded;
+    extern unsigned int led_indicator;
 }
 
 #endif //_MRPC_H_
