@@ -28,6 +28,7 @@ struct SwitchConfig {
     bool invertSwipe = false;
     bool nightlight = true;
     uint8_t ledBrightness = 96;
+    uint8_t ledColor[3] = {72, 44, 14};
     uint16_t longPressMs = 2000;
     bool detachedMode = false;
 };

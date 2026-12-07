@@ -41,6 +41,7 @@ private:
     static Json::Value svcDim(Json::Value &arg, bool &success);
     static Json::Value svcRelay(Json::Value &arg, bool &success);
     static Json::Value svcConfig(Json::Value &arg, bool &success);
+    static Json::Value svcLed(Json::Value &arg, bool &success);
     static Json::Value svcReboot(Json::Value &arg, bool &success);
 
     static SwitchController *instance;

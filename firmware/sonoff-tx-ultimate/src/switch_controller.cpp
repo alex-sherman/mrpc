@@ -37,7 +37,7 @@ void SwitchController::init() {
     touch.init(&cfg);
 
     touch.setOnPress([this](uint8_t gang) {
-        leds.flashGang(gang, CRGB(0, 140, 220), 200);
+        leds.flashGang(gang, {255, 255, 255}, 180);
     });
     touch.setOnTap([this](uint8_t gang) {
         tapGang(gang);
@@ -47,7 +47,7 @@ void SwitchController::init() {
         int8_t r = cfg.relayMap[gang];
         if (r >= 0 && r < BoardPins::MAX_GANGS) {
             toggleRelay((uint8_t)r);
-            leds.flashGang(gang, relayOn[r] ? CRGB(12, 220, 105) : CRGB(255, 45, 0), 600);
+            leds.flashGang(gang, {255, 255, 255}, 400);
         }
     });
     touch.setOnSwipe([this](bool up) {
@@ -57,7 +57,7 @@ void SwitchController::init() {
         haptic.tap();
         cfg.nightlight = !cfg.nightlight;
         ConfigStore::save(cfg);
-        leds.flashGang(0, cfg.nightlight ? CRGB(255, 190, 60) : CRGB(40, 40, 80), 250);
+        leds.flashGang(0, {255, 255, 255}, 220);
     });
 
     registerServices();
@@ -81,7 +81,7 @@ void SwitchController::tapGang(uint8_t gang) {
         relayOn[r] = !relayOn[r];
         applyRelayOutputs();
         haptic.tap();
-        leds.flashGang(gang, relayOn[r] ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+        leds.flashGang(gang, {255, 255, 255}, 220);
         return;
     }
     setGangState(gang, !gangOn[gang]);
@@ -94,13 +94,13 @@ void SwitchController::setGangState(uint8_t gang, bool on) {
         relayOn[r] = on;
         applyRelayOutputs();
         haptic.tap();
-        leds.flashGang(gang, on ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+        leds.flashGang(gang, {255, 255, 255}, 220);
         return;
     }
     gangOn[gang] = on;
 
     haptic.tap();
-    leds.flashGang(gang, on ? CRGB(12, 240, 115) : CRGB(70, 100, 220), 260);
+    leds.flashGang(gang, {255, 255, 255}, 220);
 
     String path = buildPath(cfg.targets[gang], cfg.onService);
     MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value(on));
@@ -127,7 +127,7 @@ void SwitchController::setRelayState(uint8_t relayIdx, bool on) {
     haptic.longPress();
     for (uint8_t g = 0; g < cfg.gangCount; g++) {
         if (cfg.relayMap[g] == (int8_t)relayIdx) {
-            leds.flashGang(g, on ? CRGB(12, 220, 105) : CRGB(255, 45, 0), 600);
+            leds.flashGang(g, {255, 255, 255}, 400);
             break;
         }
     }
@@ -225,6 +225,7 @@ void SwitchController::registerServices() {
     MRPC::create_service("dim", &SwitchController::svcDim);
     MRPC::create_service("relay", &SwitchController::svcRelay);
     MRPC::create_service("config", &SwitchController::svcConfig);
+    MRPC::create_service("led", &SwitchController::svcLed);
     MRPC::create_service("reboot", &SwitchController::svcReboot);
 }
 
@@ -375,6 +376,36 @@ Json::Value SwitchController::svcConfig(Json::Value &arg, bool &success) {
     }
 
     return MRPC::settings()["tx"].asObject().clone();
+}
+
+Json::Value SwitchController::svcLed(Json::Value &arg, bool &success) {
+    SwitchController *self = instance;
+    if (!self) { success = false; return "uninitialized"; }
+
+    if (arg.isArray()) {
+        Json::Array &arr = arg.asArray();
+        if (arr.size() >= 4 && arr[0].isInt() && arr[1].isInt() && arr[2].isInt() && arr[3].isInt()) {
+            uint8_t idx = (uint8_t)constrain(arr[0].asInt(), 0, BoardPins::NUM_EDGE_LEDS - 1);
+            LedColor c = {
+                (uint8_t)constrain(arr[1].asInt(), 0, 255),
+                (uint8_t)constrain(arr[2].asInt(), 0, 255),
+                (uint8_t)constrain(arr[3].asInt(), 0, 255)
+            };
+            self->leds.showTestPixel(idx, c, 5000);
+            return true;
+        } else if (arr.size() == 3 && arr[0].isInt() && arr[1].isInt() && arr[2].isInt()) {
+            for (uint8_t i = 0; i < 3; i++) {
+                self->cfg.ledColor[i] = (uint8_t)constrain(arr[i].asInt(), 0, 255);
+            }
+            self->saveAndApplyConfig();
+        }
+    }
+
+    Json::Array &out = *new Json::Array();
+    for (uint8_t i = 0; i < 3; i++) {
+        out.append((int)self->cfg.ledColor[i]);
+    }
+    return out;
 }
 
 Json::Value SwitchController::svcReboot(Json::Value &arg, bool &success) {

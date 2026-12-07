@@ -85,6 +85,12 @@ void ConfigStore::load(SwitchConfig &cfg) {
     if (tx["led_brightness"].isInt()) {
         cfg.ledBrightness = (uint8_t)constrain(tx["led_brightness"].asInt(), 8, 255);
     }
+    if (tx["led_color"].isArray() && tx["led_color"].asArray().size() >= 3) {
+        Json::Array &c = tx["led_color"].asArray();
+        for (uint8_t i = 0; i < 3; i++) {
+            if (c[i].isInt()) cfg.ledColor[i] = (uint8_t)constrain(c[i].asInt(), 0, 255);
+        }
+    }
     if (tx["long_press_ms"].isInt()) {
         cfg.longPressMs = (uint16_t)constrain(tx["long_press_ms"].asInt(), 500, 10000);
     }
@@ -115,6 +121,11 @@ void ConfigStore::save(const SwitchConfig &cfg) {
     tx["invert_swipe"] = cfg.invertSwipe;
     tx["nightlight"] = cfg.nightlight;
     tx["led_brightness"] = (int)cfg.ledBrightness;
+    Json::Array &ledColor = *new Json::Array();
+    for (uint8_t i = 0; i < 3; i++) {
+        ledColor.append((int)cfg.ledColor[i]);
+    }
+    tx["led_color"] = ledColor;
     tx["long_press_ms"] = (int)cfg.longPressMs;
     tx["detached_mode"] = cfg.detachedMode;
 
