@@ -84,7 +84,34 @@ void SwitchController::tapGang(uint8_t gang) {
         leds.flashGang(gang, {255, 255, 255}, 220);
         return;
     }
-    setGangState(gang, !gangOn[gang]);
+
+    haptic.tap();
+    leds.flashGang(gang, {255, 255, 255}, 220);
+
+    // Pre-toggle query: OR all responses from the target (including multi-bulb groups),
+    // then flip once all cached IPs reply (or after a short collection window).
+    String path = buildPath(cfg.targets[gang], cfg.onService);
+    MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value());
+    PendingToggle &pt = pendingToggles[gang];
+    pt.active = true;
+    pt.anyOn = false;
+    pt.gotResponse = false;
+    pt.queryResult = res;
+    pt.startedMs = millis();
+
+    if (res) {
+        res->when([this](Json::Value val, bool success, Json::Value ctx) {
+            if (!success || !ctx.isInt()) return;
+            int idx = ctx.asInt();
+            if (idx >= 0 && idx < BoardPins::MAX_GANGS && pendingToggles[idx].active &&
+                (val.isBool() || val.isNull())) {
+                pendingToggles[idx].gotResponse = true;
+                if (val.isBool()) {
+                    pendingToggles[idx].anyOn = pendingToggles[idx].anyOn || (bool)val.asBool();
+                }
+            }
+        }, Json::Value((int)gang));
+    }
 }
 
 void SwitchController::setGangState(uint8_t gang, bool on) {
@@ -98,9 +125,6 @@ void SwitchController::setGangState(uint8_t gang, bool on) {
         return;
     }
     gangOn[gang] = on;
-
-    haptic.tap();
-    leds.flashGang(gang, {255, 255, 255}, 220);
 
     String path = buildPath(cfg.targets[gang], cfg.onService);
     MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value(on));
@@ -167,47 +191,20 @@ void SwitchController::setOtaProgress(uint8_t percent) {
     leds.poll(gangOn, relayOn, MRPC::is_connected());
 }
 
-void SwitchController::queryGangState(uint8_t gang) {
-    if (gang >= cfg.gangCount || isDirectRelayZone(gang)) return;
-    String path = buildPath(cfg.targets[gang], cfg.onService);
-    MRPC::Result *res = MRPC::rpc(path.c_str(), Json::Value());
-    if (res) {
-        res->when([this](Json::Value val, bool success, Json::Value ctx) {
-            if (!success || !ctx.isInt()) return;
-            int idx = ctx.asInt();
-            if (idx >= 0 && idx < BoardPins::MAX_GANGS && val.isBool()) {
-                gangOn[idx] = (bool)val.asBool();
-            }
-        }, Json::Value((int)gang));
-    }
-}
-
-void SwitchController::pollStateSync() {
-    bool connected = MRPC::is_connected();
+void SwitchController::pollPendingToggles() {
     unsigned long now = millis();
+    for (uint8_t g = 0; g < cfg.gangCount; g++) {
+        PendingToggle &pt = pendingToggles[g];
+        if (!pt.active) continue;
 
-    if (connected && !wasConnected) {
-        syncPending = true;
-        syncCursor = 0;
-        lastSyncStepMs = 0;
-        lastSyncCycleMs = now;
-    }
-    wasConnected = connected;
+        unsigned long elapsed = now - pt.startedMs;
+        bool done = (pt.queryResult && pt.queryResult->completed) || (elapsed >= 600);
 
-    if (!connected) return;
-
-    if (!syncPending && (now - lastSyncCycleMs >= 30000)) {
-        syncPending = true;
-        syncCursor = 0;
-        lastSyncCycleMs = now;
-    }
-
-    if (syncPending && (lastSyncStepMs == 0 || (now - lastSyncStepMs >= 180))) {
-        if (syncCursor < cfg.gangCount) {
-            queryGangState(syncCursor++);
-            lastSyncStepMs = now;
-        } else {
-            syncPending = false;
+        if (done) {
+            bool nextState = pt.gotResponse ? !pt.anyOn : !gangOn[g];
+            pt.active = false;
+            pt.queryResult = nullptr;
+            setGangState(g, nextState);
         }
     }
 }
@@ -215,7 +212,7 @@ void SwitchController::pollStateSync() {
 void SwitchController::poll() {
     touch.poll();
     haptic.poll();
-    pollStateSync();
+    pollPendingToggles();
     leds.poll(gangOn, relayOn, MRPC::is_connected());
 }
 

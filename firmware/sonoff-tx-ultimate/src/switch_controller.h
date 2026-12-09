@@ -33,8 +33,7 @@ public:
 private:
     void registerServices();
     void applyRelayOutputs();
-    void queryGangState(uint8_t gang);
-    void pollStateSync();
+    void pollPendingToggles();
 
     static Json::Value svcLight(Json::Value &arg, bool &success);
     static Json::Value svcGang(Json::Value &arg, bool &success);
@@ -51,13 +50,16 @@ private:
     FeedbackLeds leds;
     Haptic haptic;
 
+    struct PendingToggle {
+        bool active = false;
+        bool anyOn = false;
+        bool gotResponse = false;
+        MRPC::Result *queryResult = nullptr;
+        unsigned long startedMs = 0;
+    };
+
     bool gangOn[BoardPins::MAX_GANGS] = {false, false, false, false};
     bool relayOn[BoardPins::MAX_GANGS] = {true, true, true, true};
+    PendingToggle pendingToggles[BoardPins::MAX_GANGS];
     float dimLevel = 1.0f;
-
-    bool wasConnected = false;
-    uint8_t syncCursor = 0;
-    bool syncPending = false;
-    unsigned long lastSyncCycleMs = 0;
-    unsigned long lastSyncStepMs = 0;
 };

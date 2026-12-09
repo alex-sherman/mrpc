@@ -11,12 +11,49 @@ namespace MRPC {
     unsigned int led_indicator = LED_BUILTIN;
 }
 
+struct PathCacheEntry {
+    static constexpr uint8_t MAX_IPS = 4;
+    uint32_t ips[MAX_IPS] = {0};
+    uint8_t count = 0;
+
+    void add(IPAddress ip) {
+        uint32_t raw = (uint32_t)ip;
+        if (raw == 0 || raw == 0xFFFFFFFF) return;
+        for (uint8_t i = 0; i < count; i++) {
+            if (ips[i] == raw) return;
+        }
+        if (count < MAX_IPS) {
+            ips[count++] = raw;
+        } else {
+            memmove(&ips[0], &ips[1], sizeof(uint32_t) * (MAX_IPS - 1));
+            ips[MAX_IPS - 1] = raw;
+        }
+    }
+
+    void remove(uint32_t raw) {
+        for (uint8_t i = 0; i < count; i++) {
+            if (ips[i] == raw) {
+                for (uint8_t j = i; j + 1 < count; j++) {
+                    ips[j] = ips[j + 1];
+                }
+                count--;
+                break;
+            }
+        }
+    }
+
+    void clear() {
+        count = 0;
+    }
+};
+
 static MRPCWebServer webserver;
 static AMap<Service*> services;
 static AMap<Publisher *> publishers;
 static MRPC::UDPTransport* transport = nullptr;
 static AMap<Result*> results;
 static AMap<RequestCache> responded;
+static AMap<PathCacheEntry> path_cache;
 
 static MRPCWifi mrpcWifi;
 static Json::Object *eepromJSON = NULL;
@@ -212,13 +249,27 @@ void MRPC::poll() {
             continue;
         }
         if(res->stale()) {
+            if (res->pending_count > 0 && res->path[0] != 0) {
+                PathCacheEntry *entry = path_cache.get(res->path);
+                if (entry) {
+                    for (uint8_t i = 0; i < res->pending_count; i++) {
+                        entry->remove(res->pending_ips[i]);
+                    }
+                }
+            }
             kvp.valid = false;
             res->cleanup();
             res->data.free_parsed();
             delete res;
             kvp.value = nullptr;
         } else if (!res->completed && res->retries_left > 0 && res->packet_buf && (now - res->last_sent >= 150)) {
-            transport->send_raw(res->packet_buf, res->packet_len);
+            for (uint8_t i = 0; i < res->pending_count; i++) {
+                struct UDPEndpoint ep{IPAddress(res->pending_ips[i]), transport->remote_port};
+                transport->senddst_raw(res->packet_buf, res->packet_len, &ep);
+            }
+            if (res->pending_broadcast) {
+                transport->send_raw(res->packet_buf, res->packet_len);
+            }
             res->retries_left--;
             res->last_sent = now;
         }
@@ -343,8 +394,11 @@ void MRPC::on_recv(Json::Object &msg, UDPEndpoint from) {
         if(results.has(msg["id"].asInt())) {
             Result *result = results[msg["id"].asInt()];
             if (result) {
+                if (result->path[0] != 0 && result->path[0] != '*') {
+                    path_cache[result->path].add(from.ip);
+                }
                 bool failure = msg["result"].type == JSON_INVALID;
-                result->resolve(failure ? msg["error"] : msg["result"], !failure);
+                result->resolve(failure ? msg["error"] : msg["result"], !failure, from.ip);
             }
         }
     }
@@ -366,6 +420,10 @@ Result *MRPC::rpc(const char* path, Json::Value value) {
     res->timestamp = millis();
     res->completed = false;
     res->success = false;
+    if (path) {
+        strncpy(res->path, path, sizeof(res->path) - 1);
+        res->path[sizeof(res->path) - 1] = 0;
+    }
 
     int measured = Json::measure(msg);
     if (measured > 0) {
@@ -374,6 +432,16 @@ Result *MRPC::rpc(const char* path, Json::Value value) {
         if (buf) {
             int written = Json::dump(msg, buf, len + 1);
             if (written > 0) {
+                PathCacheEntry *cached = (res->path[0] != 0 && res->path[0] != '*') ? path_cache.get(res->path) : nullptr;
+                if (cached) {
+                    for (uint8_t i = 0; i < cached->count; i++) {
+                        IPAddress ip(cached->ips[i]);
+                        res->add_pending_ip(ip);
+                        struct UDPEndpoint ep{ip, transport->remote_port};
+                        transport->senddst_raw(buf, (size_t)written, &ep);
+                    }
+                }
+                res->pending_broadcast = true;
                 transport->send_raw(buf, (size_t)written);
                 res->packet_buf = buf;
                 res->packet_len = (size_t)written;
