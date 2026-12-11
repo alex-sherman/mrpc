@@ -2,6 +2,12 @@
 #include <EEPROM.h>
 #include "message.h"
 #include "mrpc_wifi.h"
+#ifdef ARDUINO_ARCH_ESP8266
+#include <ESP8266WiFi.h>
+#endif
+#ifdef ARDUINO_ARCH_ESP32
+#include <WiFi.h>
+#endif
 
 using namespace MRPC;
 
@@ -136,6 +142,17 @@ Json::Value info_service(Json::Value &value, bool &success) {
     for(auto &service : services) {
         output["services"].asArray().append(service.key);
     }
+    output["ap_active"] = (bool)((WiFi.getMode() & WIFI_AP) != 0);
+    Json::Object &cache = *new Json::Object();
+    for(auto &kvp : path_cache) {
+        if(!kvp.valid) continue;
+        Json::Array &ips = *new Json::Array();
+        for(uint8_t i = 0; i < kvp.value.count; i++) {
+            ips.append(IPAddress(kvp.value.ips[i]).toString());
+        }
+        cache[kvp.key] = ips;
+    }
+    output["path_cache"] = cache;
     return output;
 }
 

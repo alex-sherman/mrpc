@@ -68,8 +68,11 @@ void MRPCWifi::_onConnect(Json::Object &wifi_settings) {
     ap_addr = IPAddress(192, 168, WiFi.localIP()[2] + 1, 1);
     ap_netmask = IPAddress(255, 255, 255, 0);
     if(wifi_settings["mesh_ssid"].isString() && strlen(wifi_settings["mesh_ssid"].asString()) > 0) {
+        WiFi.mode(WIFI_AP_STA);
         WiFi.softAPConfig(ap_addr, ap_addr, ap_netmask);
         WiFi.softAP(wifi_settings["mesh_ssid"].asString(), wifi_settings["mesh_password"].asString());
+    } else {
+        WiFi.mode(WIFI_STA);
     }
 }
 
