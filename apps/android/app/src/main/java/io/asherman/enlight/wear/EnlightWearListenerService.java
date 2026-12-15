@@ -173,10 +173,10 @@ public class EnlightWearListenerService extends WearableListenerService {
 
         if (!isQuery && !resend) {
             mrpc.RPC(rpcPath, rpcValue, null, false);
-            ControlStateStore.recordWrite(getApplicationContext(), rpcPath, req.value);
+            long version = ControlStateStore.recordWrite(getApplicationContext(), rpcPath, req.value);
             MainActivity.notifyDataSetChanged();
             releaseMrpc();
-            return Tasks.forResult(okResponseBytes(rpcPath, req.value));
+            return Tasks.forResult(okResponseBytes(rpcPath, req.value, version));
         }
 
         final TaskCompletionSource<byte[]> tcs = new TaskCompletionSource<>();
@@ -209,7 +209,7 @@ public class EnlightWearListenerService extends WearableListenerService {
             synchronized (stateLock) {
                 if (finished[0]) return;
                 if (gotSuccess[0]) {
-                    bytes = okResponseBytes(rpcPath, aggregatedState[0]);
+                    bytes = okResponseBytes(rpcPath, aggregatedState[0], ControlStateStore.getVersion());
                 } else if (lastError[0] != null) {
                     bytes = errorResponseBytes(rpcPath, lastError[0]);
                 } else {
@@ -223,7 +223,7 @@ public class EnlightWearListenerService extends WearableListenerService {
             byte[] bytes;
             synchronized (stateLock) {
                 if (finished[0]) return;
-                bytes = okResponseBytes(rpcPath, aggregatedState[0]);
+                bytes = okResponseBytes(rpcPath, aggregatedState[0], ControlStateStore.getVersion());
             }
             completer.finish(bytes);
         };
@@ -235,10 +235,9 @@ public class EnlightWearListenerService extends WearableListenerService {
             @Override
             public void onSuccess(JsonElement value) {
                 if (!isQuery) {
-                    JsonElement effectiveState = (value != null && !value.isJsonNull()) ? value : req.value;
-                    ControlStateStore.recordWrite(getApplicationContext(), rpcPath, effectiveState);
+                    long version = ControlStateStore.recordWrite(getApplicationContext(), rpcPath, req.value);
                     MainActivity.notifyDataSetChanged();
-                    completer.finish(okResponseBytes(rpcPath, effectiveState));
+                    completer.finish(okResponseBytes(rpcPath, req.value, version));
                     return;
                 }
                 synchronized (stateLock) {
@@ -269,11 +268,12 @@ public class EnlightWearListenerService extends WearableListenerService {
         return tcs.getTask();
     }
 
-    private static byte[] okResponseBytes(String path, JsonElement state) {
+    private static byte[] okResponseBytes(String path, JsonElement state, long version) {
         JsonObject obj = new JsonObject();
         obj.addProperty("ok", true);
         if (path != null) obj.addProperty("path", path);
         obj.add("state", state == null ? JsonNull.INSTANCE : state);
+        obj.addProperty("version", version);
         return toJsonBytes(obj);
     }
 

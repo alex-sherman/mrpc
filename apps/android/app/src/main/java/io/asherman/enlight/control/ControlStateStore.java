@@ -25,8 +25,21 @@ import io.asherman.enlight.wear.WearSyncManager;
 public final class ControlStateStore {
     private static final Object LOCK = new Object();
     private static final Map<String, JsonElement> STATES = new LinkedHashMap<>();
+    private static final Map<String, Long> LAST_WRITE_VERSION = new LinkedHashMap<>();
+    private static long stateVersion = 0L;
 
     private ControlStateStore() { }
+
+    private static long bumpVersionLocked() {
+        stateVersion = Math.max(stateVersion + 1L, System.currentTimeMillis());
+        return stateVersion;
+    }
+
+    public static long getVersion() {
+        synchronized (LOCK) {
+            return stateVersion;
+        }
+    }
 
     public static JsonElement getState(String path) {
         if (TextUtils.isEmpty(path)) return null;
@@ -43,19 +56,23 @@ public final class ControlStateStore {
 
     /**
      * Records a direct state update (e.g., from a user toggle/slider write on phone or watch)
-     * and notifies both the phone UI and Wear OS immediately.
+     * and notifies both the phone UI and Wear OS immediately. Returns the new monotonic state version.
      */
-    public static void recordWrite(Context context, String path, JsonElement value) {
+    public static long recordWrite(Context context, String path, JsonElement value) {
         if (context == null || TextUtils.isEmpty(path) || value == null || value.isJsonNull()) {
-            return;
+            return getVersion();
         }
         Map<String, JsonElement> snapshot;
+        long version;
         synchronized (LOCK) {
             STATES.put(path, value);
             updateCachedControlItems(context, path, value);
+            version = bumpVersionLocked();
+            LAST_WRITE_VERSION.put(path, version);
             snapshot = new LinkedHashMap<>(STATES);
         }
-        notifyConsumers(context, snapshot);
+        notifyConsumers(context, snapshot, version);
+        return version;
     }
 
     /**
@@ -68,12 +85,27 @@ public final class ControlStateStore {
             JsonElement incoming,
             boolean mergeBooleanOr
     ) {
+        return recordQueryResult(context, path, incoming, mergeBooleanOr, Long.MAX_VALUE);
+    }
+
+    public static JsonElement recordQueryResult(
+            Context context,
+            String path,
+            JsonElement incoming,
+            boolean mergeBooleanOr,
+            long queryStartVersion
+    ) {
         if (context == null || TextUtils.isEmpty(path) || incoming == null || incoming.isJsonNull()) {
             return getState(path);
         }
         JsonElement merged;
         Map<String, JsonElement> snapshot;
+        long version;
         synchronized (LOCK) {
+            Long lastWrite = LAST_WRITE_VERSION.get(path);
+            if (lastWrite != null && lastWrite > queryStartVersion) {
+                return STATES.get(path);
+            }
             JsonElement existing = STATES.get(path);
             if (mergeBooleanOr && isBoolean(existing) && isBoolean(incoming)) {
                 merged = new JsonPrimitive(existing.getAsBoolean() || incoming.getAsBoolean());
@@ -82,9 +114,10 @@ public final class ControlStateStore {
             }
             STATES.put(path, merged);
             updateCachedControlItems(context, path, merged);
+            version = bumpVersionLocked();
             snapshot = new LinkedHashMap<>(STATES);
         }
-        notifyConsumers(context, snapshot);
+        notifyConsumers(context, snapshot, version);
         return merged;
     }
 
@@ -110,6 +143,7 @@ public final class ControlStateStore {
             }
         }
 
+        final long queryStartVersion = getVersion();
         for (final String path : queryPaths) {
             final boolean isToggle = togglePaths.contains(path);
             final boolean[] receivedFirst = {false};
@@ -119,7 +153,7 @@ public final class ControlStateStore {
                     if (value == null || value.isJsonNull()) return;
                     boolean mergeOr = isToggle && receivedFirst[0];
                     receivedFirst[0] = true;
-                    recordQueryResult(appContext, path, value, mergeOr);
+                    recordQueryResult(appContext, path, value, mergeOr, queryStartVersion);
                 }
             }, true);
         }
@@ -127,10 +161,14 @@ public final class ControlStateStore {
 
     public static void pushSnapshotNow(Context context) {
         if (context == null) return;
-        Map<String, JsonElement> snapshot = getSnapshot();
-        if (!snapshot.isEmpty()) {
-            WearSyncManager.syncStates(context, snapshot);
+        Map<String, JsonElement> snapshot;
+        long version;
+        synchronized (LOCK) {
+            if (STATES.isEmpty()) return;
+            snapshot = new LinkedHashMap<>(STATES);
+            version = stateVersion;
         }
+        WearSyncManager.syncStates(context, snapshot, version);
     }
 
     private static void updateCachedControlItems(Context context, String path, JsonElement value) {
@@ -142,9 +180,9 @@ public final class ControlStateStore {
         }
     }
 
-    private static void notifyConsumers(Context context, Map<String, JsonElement> snapshot) {
+    private static void notifyConsumers(Context context, Map<String, JsonElement> snapshot, long version) {
         MainActivity.notifyDataSetChanged();
-        WearSyncManager.syncStates(context, snapshot);
+        WearSyncManager.syncStates(context, snapshot, version);
     }
 
     private static boolean isBoolean(JsonElement element) {

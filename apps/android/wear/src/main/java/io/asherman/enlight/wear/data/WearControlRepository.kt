@@ -23,14 +23,15 @@ sealed interface RefreshOutcome {
 }
 
 sealed interface RpcOutcome {
-    data class Success(val path: String, val state: JsonElement?) : RpcOutcome
+    data class Success(val path: String, val state: JsonElement?, val version: Long = 0L) : RpcOutcome
     data object PhoneDisconnected : RpcOutcome
     data class Failure(val message: String, val timeout: Boolean = false) : RpcOutcome
 }
 
 data class DataLayerSnapshot(
     val controls: List<ControlItem>?,
-    val states: Map<String, JsonElement>?
+    val states: Map<String, JsonElement>?,
+    val stateVersion: Long = 0L
 )
 
 /**
@@ -59,12 +60,13 @@ class WearControlRepository(context: Context) {
 
     fun startListening(
         onControlsUpdated: (List<ControlItem>) -> Unit,
-        onStatesUpdated: (Map<String, JsonElement>) -> Unit
+        onStatesUpdated: (Map<String, JsonElement>, Long) -> Unit
     ) {
         if (dataListener != null) return
         val listener = DataClient.OnDataChangedListener { dataEvents ->
             var latestControlsJson: String? = null
             var latestStatesJson: String? = null
+            var latestStatesVersion = 0L
             for (event in dataEvents) {
                 if (event.type != DataEvent.TYPE_CHANGED) continue
                 when (event.dataItem.uri.path) {
@@ -77,11 +79,12 @@ class WearControlRepository(context: Context) {
                         }
                     }
                     WearConstants.PATH_STATES -> {
-                        val json = DataMapItem.fromDataItem(event.dataItem)
-                            .dataMap
-                            .getString(WearConstants.KEY_STATES_JSON)
-                        if (json != null) {
+                        val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                        val json = dataMap.getString(WearConstants.KEY_STATES_JSON)
+                        val version = dataMap.getLong(WearConstants.KEY_STATE_VERSION, 0L)
+                        if (json != null && version >= latestStatesVersion) {
                             latestStatesJson = json
+                            latestStatesVersion = version
                         }
                     }
                 }
@@ -91,7 +94,7 @@ class WearControlRepository(context: Context) {
                 onControlsUpdated(WearJson.parseControls(latestControlsJson))
             }
             if (latestStatesJson != null) {
-                onStatesUpdated(WearJson.parseStates(latestStatesJson))
+                onStatesUpdated(WearJson.parseStates(latestStatesJson), latestStatesVersion)
             }
         }
         dataListener = listener
@@ -111,6 +114,7 @@ class WearControlRepository(context: Context) {
             try {
                 var controlsJson: String? = null
                 var statesJson: String? = null
+                var statesVersion = 0L
                 for (item in buffer) {
                     when (item.uri.path) {
                         WearConstants.PATH_CONTROLS -> {
@@ -119,9 +123,13 @@ class WearControlRepository(context: Context) {
                                 .getString(WearConstants.KEY_CONTROLS_JSON)
                         }
                         WearConstants.PATH_STATES -> {
-                            statesJson = DataMapItem.fromDataItem(item)
-                                .dataMap
-                                .getString(WearConstants.KEY_STATES_JSON)
+                            val dataMap = DataMapItem.fromDataItem(item).dataMap
+                            val json = dataMap.getString(WearConstants.KEY_STATES_JSON)
+                            val version = dataMap.getLong(WearConstants.KEY_STATE_VERSION, 0L)
+                            if (json != null && version >= statesVersion) {
+                                statesJson = json
+                                statesVersion = version
+                            }
                         }
                     }
                 }
@@ -130,7 +138,7 @@ class WearControlRepository(context: Context) {
                     WearJson.parseControls(it)
                 }
                 val states = statesJson?.let { WearJson.parseStates(it) }
-                DataLayerSnapshot(controls = controls, states = states)
+                DataLayerSnapshot(controls = controls, states = states, stateVersion = statesVersion)
             } finally {
                 buffer.release()
             }
@@ -238,7 +246,7 @@ class WearControlRepository(context: Context) {
         val respStr = String(respBytes, StandardCharsets.UTF_8)
         val resp = WearJson.gson.fromJson(respStr, RpcResponse::class.java)
         return if (resp != null && resp.ok) {
-            RpcOutcome.Success(resp.path ?: path, resp.state)
+            RpcOutcome.Success(resp.path ?: path, resp.state, resp.version)
         } else {
             val msg = WearJson.formatError(resp?.error)
                 ?: if (resp?.timeout == true) "Device did not respond" else "RPC failed"

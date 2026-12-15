@@ -39,29 +39,50 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
     private val sliderFlushJobs = mutableMapOf<String, Job>()
     private var statusDismissJob: Job? = null
     private var lastLiveSliderSendMs = 0L
+    @Volatile
+    private var lastAppliedVersion = 0L
+
+    private fun applyIncomingStates(
+        updatedStates: Map<String, JsonElement>,
+        version: Long,
+        clearSyncing: Boolean
+    ) {
+        if (version > 0L && version < lastAppliedVersion) {
+            return
+        }
+        if (version > lastAppliedVersion) {
+            lastAppliedVersion = version
+        }
+        _uiState.update { current ->
+            val filtered = if (current.pendingPaths.isEmpty()) {
+                updatedStates
+            } else {
+                updatedStates.filterKeys { it !in current.pendingPaths }
+            }
+            current.copy(
+                states = current.states + filtered,
+                phoneConnected = if (clearSyncing) true else current.phoneConnected,
+                isSyncing = if (clearSyncing) false else current.isSyncing
+            )
+        }
+    }
 
     fun startListening() {
         repository.startListening(
             onControlsUpdated = { updated ->
                 _uiState.update { it.copy(controls = updated, phoneConnected = true) }
             },
-            onStatesUpdated = { updatedStates ->
-                _uiState.update { current ->
-                    current.copy(
-                        states = current.states + updatedStates,
-                        phoneConnected = true,
-                        isSyncing = false
-                    )
-                }
+            onStatesUpdated = { updatedStates, version ->
+                applyIncomingStates(updatedStates, version, clearSyncing = true)
             }
         )
         viewModelScope.launch {
             val snapshot = repository.readSnapshotFromDataLayer()
-            _uiState.update { current ->
-                current.copy(
-                    controls = snapshot.controls ?: current.controls,
-                    states = if (snapshot.states != null) current.states + snapshot.states else current.states
-                )
+            snapshot.controls?.let { controls ->
+                _uiState.update { it.copy(controls = controls) }
+            }
+            snapshot.states?.let { states ->
+                applyIncomingStates(states, snapshot.stateVersion, clearSyncing = false)
             }
             syncAndRefresh()
         }
@@ -124,6 +145,9 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             when (val outcome = repository.sendRpc(item.path, WearJson.toBooleanJson(target), resend = true)) {
                 is RpcOutcome.Success -> {
+                    if (outcome.version > lastAppliedVersion) {
+                        lastAppliedVersion = outcome.version
+                    }
                     _uiState.update { state ->
                         val nextVal = outcome.state?.takeUnless { it.isJsonNull }
                             ?: WearJson.toBooleanJson(target)
@@ -214,6 +238,9 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(pendingPaths = it.pendingPaths + path) }
             when (val outcome = repository.sendRpc(path, jsonVal, resend = true)) {
                 is RpcOutcome.Success -> {
+                    if (outcome.version > lastAppliedVersion) {
+                        lastAppliedVersion = outcome.version
+                    }
                     _uiState.update { state ->
                         val next = outcome.state?.takeUnless { it.isJsonNull } ?: jsonVal
                         state.copy(
@@ -253,6 +280,9 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             when (val outcome = repository.sendRpc(item.path, jsonVal, resend = true)) {
                 is RpcOutcome.Success -> {
+                    if (outcome.version > lastAppliedVersion) {
+                        lastAppliedVersion = outcome.version
+                    }
                     _uiState.update {
                         it.copy(
                             pendingPaths = it.pendingPaths - item.path,

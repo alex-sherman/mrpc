@@ -48,13 +48,14 @@ public final class WearSyncManager {
                 .addOnFailureListener(e -> Log.w(TAG, "Failed to sync controls to Wear Data Layer", e));
     }
 
-    public static void syncStates(Context context, Map<String, JsonElement> states) {
+    public static void syncStates(Context context, Map<String, JsonElement> states, long version) {
         if (context == null || states == null) return;
         Context appContext = context.getApplicationContext();
         String json = EnlightApp.Gson().toJson(states);
 
         PutDataMapRequest putDataMapReq = PutDataMapRequest.create(WearConstants.PATH_STATES);
         putDataMapReq.getDataMap().putString(WearConstants.KEY_STATES_JSON, json);
+        putDataMapReq.getDataMap().putLong(WearConstants.KEY_STATE_VERSION, version);
         putDataMapReq.getDataMap().putLong(WearConstants.KEY_UPDATED_AT, System.currentTimeMillis());
         putDataMapReq.setUrgent();
 
