@@ -30,7 +30,7 @@ public class AndroidMRPC {
     }
 
     public AndroidMRPC(Context mainContext, String proxyURL) {
-        httpMRPC = new HttpMRPC(mainContext);
+        httpMRPC = new HttpMRPC(mainContext, proxyURL);
         this.proxyUrl = proxyURL;
         init(mainContext);
     }
@@ -51,7 +51,7 @@ public class AndroidMRPC {
 
     public void RPC(final String path, final Object value, final Result.Callback callback, final boolean resend) {
         if (httpMRPC != null) {
-            httpMRPC.rpc(proxyUrl, path, value, callback);
+            httpMRPC.rpc(path, value, callback);
             return;
         }
         final Result.Callback wrappedCallback = new Result.Callback() {
@@ -79,6 +79,9 @@ public class AndroidMRPC {
     public void close() {
         if (mrpc != null) {
             mrpc.close();
+        }
+        if (httpMRPC != null) {
+            httpMRPC.close();
         }
     }
 }

@@ -145,7 +145,7 @@ public class MRPCActivity extends AppCompatActivity {
                 if (wifilock != null && wifilock.isHeld()) {
                     wifilock.release();
                 }
-                _mrpc = new AndroidMRPC(appContext, "http" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/rpc?api_key=" + apiKey);
+                _mrpc = new AndroidMRPC(appContext, "ws" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/ws?api_key=" + apiKey);
             } else {
                 if (wifilock != null && wifilock.isHeld()) {
                     wifilock.release();

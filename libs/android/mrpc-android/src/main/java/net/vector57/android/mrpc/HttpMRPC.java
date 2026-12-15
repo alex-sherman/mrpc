@@ -10,122 +10,224 @@ import com.google.gson.JsonPrimitive;
 import net.vector57.mrpc.MRPC;
 import net.vector57.mrpc.Result;
 
-import java.io.IOException;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.Dispatcher;
-import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
-import okhttp3.RequestBody;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 
 /**
- * HTTP proxy MRPC transport backed by OkHttp with high per-host concurrency, HTTP/2 multiplexing,
- * hard per-call timeouts, and real socket cancellation for stale state queries.
+ * WebSocket proxy MRPC transport backed by OkHttp. Streams every underlying LAN UDP response
+ * frame individually as it arrives, matching local UDP MRPC semantics.
  */
 public class HttpMRPC {
-    public static final String TAG_STATE_QUERY = "mrpc_state_query";
-    private static final MediaType JSON_MEDIA_TYPE = MediaType.get("application/json; charset=utf-8");
+    private static final long QUERY_WINDOW_MS = 2200L;
+    private static final long WRITE_WINDOW_MS = 4000L;
 
     private static OkHttpClient sharedClient;
-    private static OkHttpClient queryClient;
 
     private final Handler mainHandler;
+    private final String wsUrl;
+    private final AtomicInteger nextId = new AtomicInteger(0);
+    private final ConcurrentHashMap<Integer, PendingCall> pending = new ConcurrentHashMap<>();
+    private final Object socketLock = new Object();
 
-    private static synchronized void ensureClients() {
-        if (sharedClient == null) {
-            Dispatcher dispatcher = new Dispatcher();
-            dispatcher.setMaxRequests(64);
-            dispatcher.setMaxRequestsPerHost(32);
+    private WebSocket webSocket;
+    private volatile boolean closed = false;
 
-            sharedClient = new OkHttpClient.Builder()
-                    .dispatcher(dispatcher)
-                    .connectTimeout(3, TimeUnit.SECONDS)
-                    .readTimeout(4, TimeUnit.SECONDS)
-                    .writeTimeout(3, TimeUnit.SECONDS)
-                    .callTimeout(4, TimeUnit.SECONDS)
-                    .build();
+    private static final class PendingCall {
+        final int id;
+        final boolean isQuery;
+        final Result.Callback callback;
+        final Runnable timeoutRunnable;
+        volatile boolean gotResponse = false;
 
-            queryClient = sharedClient.newBuilder()
-                    .callTimeout(2200, TimeUnit.MILLISECONDS)
-                    .build();
+        PendingCall(int id, boolean isQuery, Result.Callback callback, Runnable timeoutRunnable) {
+            this.id = id;
+            this.isQuery = isQuery;
+            this.callback = callback;
+            this.timeoutRunnable = timeoutRunnable;
         }
     }
 
-    public HttpMRPC(Context ctx) {
-        ensureClients();
-        mainHandler = new Handler(ctx.getApplicationContext().getMainLooper());
+    private static synchronized OkHttpClient getClient() {
+        if (sharedClient == null) {
+            sharedClient = new OkHttpClient.Builder()
+                    .connectTimeout(3, TimeUnit.SECONDS)
+                    .readTimeout(0, TimeUnit.MILLISECONDS)
+                    .writeTimeout(3, TimeUnit.SECONDS)
+                    .pingInterval(20, TimeUnit.SECONDS)
+                    .build();
+        }
+        return sharedClient;
+    }
+
+    public HttpMRPC(Context ctx, String wsUrl) {
+        this.wsUrl = wsUrl;
+        this.mainHandler = new Handler(ctx.getApplicationContext().getMainLooper());
+        ensureConnected();
+    }
+
+    private WebSocket ensureConnected() {
+        synchronized (socketLock) {
+            if (closed) {
+                return null;
+            }
+            if (webSocket != null) {
+                return webSocket;
+            }
+            Request request = new Request.Builder().url(wsUrl).build();
+            webSocket = getClient().newWebSocket(request, new WebSocketListener() {
+                @Override
+                public void onMessage(WebSocket ws, String text) {
+                    handleMessage(text);
+                }
+
+                @Override
+                public void onClosing(WebSocket ws, int code, String reason) {
+                    ws.close(1000, null);
+                    clearSocket(ws);
+                }
+
+                @Override
+                public void onClosed(WebSocket ws, int code, String reason) {
+                    clearSocket(ws);
+                }
+
+                @Override
+                public void onFailure(WebSocket ws, Throwable t, Response response) {
+                    clearSocket(ws);
+                    final String msg = (t != null && t.getMessage() != null)
+                            ? t.getMessage()
+                            : "Proxy WebSocket connection failed";
+                    failPendingUnanswered(msg);
+                }
+            });
+            return webSocket;
+        }
+    }
+
+    private void clearSocket(WebSocket ws) {
+        synchronized (socketLock) {
+            if (webSocket == ws) {
+                webSocket = null;
+            }
+        }
+    }
+
+    private void handleMessage(String text) {
+        JsonObject obj;
+        try {
+            JsonElement parsed = MRPC.gson().fromJson(text, JsonElement.class);
+            if (parsed == null || !parsed.isJsonObject()) {
+                return;
+            }
+            obj = parsed.getAsJsonObject();
+        } catch (Exception e) {
+            return;
+        }
+
+        if (!obj.has("id") || obj.get("id").isJsonNull()) {
+            return;
+        }
+        int id = obj.get("id").getAsInt();
+        final PendingCall call = pending.get(id);
+        if (call == null || call.callback == null) {
+            return;
+        }
+
+        call.gotResponse = true;
+        final boolean hasError = obj.has("error") && !obj.get("error").isJsonNull();
+        final JsonElement payload = hasError ? obj.get("error") : obj.get("result");
+        mainHandler.post(() -> {
+            if (hasError) {
+                call.callback.onFailure(payload);
+            } else {
+                call.callback.onSuccess(payload);
+            }
+        });
+    }
+
+    private void failPendingUnanswered(final String msg) {
+        Iterator<Map.Entry<Integer, PendingCall>> it = pending.entrySet().iterator();
+        while (it.hasNext()) {
+            PendingCall call = it.next().getValue();
+            it.remove();
+            mainHandler.removeCallbacks(call.timeoutRunnable);
+            if (!call.gotResponse && call.callback != null) {
+                mainHandler.post(() -> call.callback.onFailure(new JsonPrimitive(msg)));
+            }
+        }
     }
 
     public void cancelStateQueries() {
-        ensureClients();
-        final Dispatcher dispatcher = sharedClient.dispatcher();
-        dispatcher.executorService().execute(() -> {
-            for (Call call : dispatcher.queuedCalls()) {
-                if (TAG_STATE_QUERY.equals(call.request().tag())) {
-                    call.cancel();
-                }
+        Iterator<Map.Entry<Integer, PendingCall>> it = pending.entrySet().iterator();
+        while (it.hasNext()) {
+            PendingCall call = it.next().getValue();
+            if (call.isQuery) {
+                it.remove();
+                mainHandler.removeCallbacks(call.timeoutRunnable);
             }
-            for (Call call : dispatcher.runningCalls()) {
-                if (TAG_STATE_QUERY.equals(call.request().tag())) {
-                    call.cancel();
-                }
-            }
-        });
+        }
     }
 
-    public void rpc(String url, final String path, final Object value, final Result.Callback callback) {
+    public void rpc(final String path, final Object value, final Result.Callback callback) {
+        if (closed) {
+            return;
+        }
         final boolean isQuery = (value == null);
+        final int id = nextId.incrementAndGet();
 
         JsonObject args = new JsonObject();
+        args.addProperty("id", id);
         args.add("path", MRPC.gson().toJsonTree(path));
         args.add("value", MRPC.gson().toJsonTree(value));
-        String jsonBody = MRPC.gson().toJson(args);
+        final String jsonBody = MRPC.gson().toJson(args);
 
-        Request.Builder builder = new Request.Builder()
-                .url(url)
-                .post(RequestBody.create(jsonBody, JSON_MEDIA_TYPE));
-        if (isQuery) {
-            builder.tag(TAG_STATE_QUERY);
+        if (callback != null) {
+            final Runnable timeout = () -> {
+                PendingCall removed = pending.remove(id);
+                if (removed != null && !removed.gotResponse) {
+                    removed.callback.onFailure(new JsonPrimitive("Proxy request timed out"));
+                }
+            };
+            pending.put(id, new PendingCall(id, isQuery, callback, timeout));
+            mainHandler.postDelayed(timeout, isQuery ? QUERY_WINDOW_MS : WRITE_WINDOW_MS);
         }
 
-        OkHttpClient client = isQuery ? queryClient : sharedClient;
-        client.newCall(builder.build()).enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                if (callback == null || call.isCanceled()) {
-                    return;
-                }
-                final String msg = e.getMessage() != null ? e.getMessage() : "HTTP proxy request failed";
-                mainHandler.post(() -> callback.onFailure(new JsonPrimitive(msg)));
+        WebSocket ws = ensureConnected();
+        boolean sent = (ws != null && ws.send(jsonBody));
+        if (!sent && !closed) {
+            clearSocket(ws);
+            WebSocket retryWs = ensureConnected();
+            sent = (retryWs != null && retryWs.send(jsonBody));
+        }
+        if (!sent && callback != null) {
+            PendingCall removed = pending.remove(id);
+            if (removed != null) {
+                mainHandler.removeCallbacks(removed.timeoutRunnable);
+                mainHandler.post(() -> removed.callback.onFailure(new JsonPrimitive("Failed to send over proxy WebSocket")));
             }
+        }
+    }
 
-            @Override
-            public void onResponse(Call call, Response response) {
-                try (Response res = response) {
-                    if (callback == null) {
-                        return;
-                    }
-                    ResponseBody body = res.body();
-                    String bodyStr = body != null ? body.string() : "";
-                    if (!res.isSuccessful()) {
-                        final String err = "HTTP " + res.code() + (bodyStr.isEmpty() ? "" : ": " + bodyStr);
-                        mainHandler.post(() -> callback.onFailure(new JsonPrimitive(err)));
-                        return;
-                    }
-                    final JsonElement parsed = MRPC.gson().fromJson(bodyStr, JsonElement.class);
-                    mainHandler.post(() -> callback.onSuccess(parsed));
-                } catch (Exception e) {
-                    if (callback != null && !call.isCanceled()) {
-                        final String msg = e.getMessage() != null ? e.getMessage() : "Invalid HTTP proxy response";
-                        mainHandler.post(() -> callback.onFailure(new JsonPrimitive(msg)));
-                    }
-                }
+    public void close() {
+        closed = true;
+        synchronized (socketLock) {
+            if (webSocket != null) {
+                webSocket.close(1000, "closed");
+                webSocket = null;
             }
-        });
+        }
+        for (PendingCall call : pending.values()) {
+            mainHandler.removeCallbacks(call.timeoutRunnable);
+        }
+        pending.clear();
     }
 }

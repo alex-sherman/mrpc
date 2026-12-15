@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
+import { WebSocketServer } from "ws";
 import MRPC from "../src/mrpc.js";
 
 function parseArgs(argv) {
@@ -58,7 +59,7 @@ function readBody(req, maxBytes = 64 * 1024) {
 }
 
 export function createProxyServer(mrpc, { apiKey = "" } = {}) {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     if (req.method === "GET" && url.pathname === "/health") {
@@ -101,6 +102,71 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
       sendJson(res, status, { error: message });
     }
   });
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  wss.on("connection", (ws) => {
+    ws.on("message", (data) => {
+      let payload;
+      try {
+        payload = JSON.parse(data.toString("utf8"));
+      } catch (err) {
+        if (ws.readyState === ws.OPEN) {
+          ws.send(JSON.stringify({ error: err.message || "Invalid JSON" }));
+        }
+        return;
+      }
+
+      if (!payload || typeof payload.path !== "string" || !payload.path) {
+        if (ws.readyState === ws.OPEN) {
+          ws.send(JSON.stringify({ id: payload?.id, error: "Missing 'path' string" }));
+        }
+        return;
+      }
+
+      let sentAny = false;
+      mrpc.call(payload.path, payload.value, (frame) => {
+        sentAny = true;
+        if (ws.readyState === ws.OPEN) {
+          const msg = frame.error !== undefined
+            ? { id: payload.id, error: frame.error }
+            : { id: payload.id, result: frame.result ?? null };
+          ws.send(JSON.stringify(msg));
+        }
+      }).catch((err) => {
+        if (!sentAny && ws.readyState === ws.OPEN) {
+          const message = err instanceof Error ? err.message : String(err);
+          ws.send(JSON.stringify({ id: payload.id, error: message }));
+        }
+      });
+    });
+  });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    if (url.pathname !== "/api/ws") {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    if (apiKey) {
+      const provided = url.searchParams.get("api_key") || "";
+      if (!keysMatch(apiKey, provided)) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit("connection", ws, req);
+    });
+  });
+
+  server.on("close", () => {
+    wss.close();
+  });
+
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -109,7 +175,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = createProxyServer(mrpc, { apiKey });
 
   server.listen(port, host, () => {
-    console.log(`MRPC HTTP proxy listening on http://${host}:${port}/api/rpc${apiKey ? " (API key enabled)" : ""}`);
+    console.log(`MRPC proxy listening on http://${host}:${port} (/api/rpc, /api/ws)${apiKey ? " (API key enabled)" : ""}`);
   });
 
   const shutdown = () => {
