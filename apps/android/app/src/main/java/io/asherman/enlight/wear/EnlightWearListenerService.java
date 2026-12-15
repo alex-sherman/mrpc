@@ -5,7 +5,6 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 
-import io.asherman.enlight.EnlightApp;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.TaskCompletionSource;
 import com.google.android.gms.tasks.Tasks;
@@ -22,22 +21,21 @@ import net.vector57.android.mrpc.MRPCActivity;
 import net.vector57.mrpc.Result;
 
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+
+import io.asherman.enlight.EnlightApp;
+import io.asherman.enlight.MainActivity;
+import io.asherman.enlight.control.ControlStateStore;
 
 /**
- * Receives RPC requests and sync triggers from the paired Wear OS companion over Bluetooth,
- * executes MRPC UDP calls on the local network, and returns the resulting state.
+ * Receives refresh pings and RPC commands from the paired Wear OS companion over Bluetooth,
+ * delegating all MRPC execution and state tracking to the shared {@link ControlStateStore}.
  */
 public class EnlightWearListenerService extends WearableListenerService {
     private static final String TAG = "EnlightWearListener";
     private static final long RPC_TIMEOUT_MS = 1150L;
+    private static final long PROXY_RPC_TIMEOUT_MS = 4000L;
     private static final long QUERY_SETTLE_MS = 160L;
-    private static final long IDLE_RELEASE_MS = 3000L;
+    private static final long IDLE_RELEASE_MS = 4000L;
 
     private final Object mrpcLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -51,20 +49,10 @@ public class EnlightWearListenerService extends WearableListenerService {
         Boolean resend;
     }
 
-    private static class StatesRequest {
-        List<String> paths;
-    }
-
     @Override
     public Task<byte[]> onRequest(String nodeId, String path, byte[] request) {
         if (WearConstants.PATH_RPC.equals(path)) {
             return handleRpcRequest(decodeUtf8(request));
-        }
-        if (WearConstants.PATH_STATES.equals(path)) {
-            return handleStatesRequest(decodeUtf8(request));
-        }
-        if (WearConstants.PATH_SYNC.equals(path)) {
-            return handleSyncRequest();
         }
         return super.onRequest(nodeId, path, request);
     }
@@ -72,8 +60,8 @@ public class EnlightWearListenerService extends WearableListenerService {
     @Override
     public void onMessageReceived(MessageEvent messageEvent) {
         String path = messageEvent.getPath();
-        if (WearConstants.PATH_SYNC.equals(path)) {
-            WearSyncManager.syncControls(this);
+        if (WearConstants.PATH_REFRESH.equals(path)) {
+            handleRefreshPing();
             return;
         }
         if (WearConstants.PATH_RPC.equals(path)) {
@@ -108,10 +96,13 @@ public class EnlightWearListenerService extends WearableListenerService {
                     return null;
                 }
                 holdingMrpcLease = true;
+                activeRequests++;
+                return acquired;
             }
-            AndroidMRPC current = MRPCActivity.mrpc();
+            AndroidMRPC current = MRPCActivity.refreshTransport(getApplicationContext());
             if (current == null) {
                 holdingMrpcLease = false;
+                MRPCActivity.release(getApplicationContext());
                 return null;
             }
             activeRequests++;
@@ -140,12 +131,16 @@ public class EnlightWearListenerService extends WearableListenerService {
         }
     }
 
-    private Task<byte[]> handleSyncRequest() {
-        String controlsJson = WearSyncManager.syncControls(this);
-        JsonObject response = new JsonObject();
-        response.addProperty("ok", true);
-        response.add("controls", EnlightApp.Gson().fromJson(controlsJson, JsonElement.class));
-        return Tasks.forResult(toJsonBytes(response));
+    private void handleRefreshPing() {
+        WearSyncManager.syncControls(this);
+        ControlStateStore.pushSnapshotNow(this);
+
+        AndroidMRPC mrpc = retainMrpc();
+        if (mrpc == null) {
+            return;
+        }
+        ControlStateStore.refreshAll(this, mrpc);
+        releaseMrpc();
     }
 
     private Task<byte[]> handleRpcRequest(String payloadJson) {
@@ -171,8 +166,15 @@ public class EnlightWearListenerService extends WearableListenerService {
             return Tasks.forResult(errorResponseBytes(rpcPath, "Phone not on home Wi-Fi"));
         }
 
+        if (!isQuery && mrpc.isHttpProxy()) {
+            // Abort lingering background state queries so user taps never contend with dead devices.
+            mrpc.cancelStateQueries();
+        }
+
         if (!isQuery && !resend) {
             mrpc.RPC(rpcPath, rpcValue, null, false);
+            ControlStateStore.recordWrite(getApplicationContext(), rpcPath, req.value);
+            MainActivity.notifyDataSetChanged();
             releaseMrpc();
             return Tasks.forResult(okResponseBytes(rpcPath, req.value));
         }
@@ -196,8 +198,8 @@ public class EnlightWearListenerService extends WearableListenerService {
                 }
                 if (timeoutHolder[0] != null) mainHandler.removeCallbacks(timeoutHolder[0]);
                 if (settleHolder[0] != null) mainHandler.removeCallbacks(settleHolder[0]);
-                releaseMrpc();
                 tcs.trySetResult(bytes);
+                releaseMrpc();
             }
         }
         final Completer completer = new Completer();
@@ -226,20 +228,25 @@ public class EnlightWearListenerService extends WearableListenerService {
             completer.finish(bytes);
         };
 
-        mainHandler.postDelayed(timeoutHolder[0], RPC_TIMEOUT_MS);
+        long timeoutMs = mrpc.isHttpProxy() ? PROXY_RPC_TIMEOUT_MS : RPC_TIMEOUT_MS;
+        mainHandler.postDelayed(timeoutHolder[0], timeoutMs);
 
         mrpc.RPC(rpcPath, rpcValue, new Result.Callback() {
             @Override
             public void onSuccess(JsonElement value) {
                 if (!isQuery) {
                     JsonElement effectiveState = (value != null && !value.isJsonNull()) ? value : req.value;
+                    ControlStateStore.recordWrite(getApplicationContext(), rpcPath, effectiveState);
+                    MainActivity.notifyDataSetChanged();
                     completer.finish(okResponseBytes(rpcPath, effectiveState));
                     return;
                 }
                 synchronized (stateLock) {
                     if (finished[0]) return;
+                    boolean mergeOr = gotSuccess[0];
                     gotSuccess[0] = true;
-                    aggregatedState[0] = mergeStateValue(aggregatedState[0], value);
+                    aggregatedState[0] = ControlStateStore.recordQueryResult(
+                            getApplicationContext(), rpcPath, value, mergeOr);
                     if (!settleScheduled[0]) {
                         settleScheduled[0] = true;
                         mainHandler.postDelayed(settleHolder[0], QUERY_SETTLE_MS);
@@ -260,93 +267,6 @@ public class EnlightWearListenerService extends WearableListenerService {
         }, resend);
 
         return tcs.getTask();
-    }
-
-    private Task<byte[]> handleStatesRequest(String payloadJson) {
-        StatesRequest req;
-        try {
-            req = EnlightApp.Gson().fromJson(payloadJson, StatesRequest.class);
-        } catch (Exception e) {
-            return Tasks.forResult(errorResponseBytes(null, "Malformed states request"));
-        }
-
-        Set<String> uniquePaths = new LinkedHashSet<>();
-        if (req != null && req.paths != null) {
-            for (String p : req.paths) {
-                if (!TextUtils.isEmpty(p)) {
-                    uniquePaths.add(p);
-                }
-            }
-        }
-        if (uniquePaths.isEmpty()) {
-            return Tasks.forResult(statesResponseBytes(new LinkedHashMap<>()));
-        }
-
-        AndroidMRPC mrpc = retainMrpc();
-        if (mrpc == null) {
-            return Tasks.forResult(errorResponseBytes(null, "Phone not on home Wi-Fi"));
-        }
-
-        final TaskCompletionSource<byte[]> tcs = new TaskCompletionSource<>();
-        final Object stateLock = new Object();
-        final boolean[] finished = {false};
-        final boolean[] settleScheduled = {false};
-        final Map<String, JsonElement> states = new LinkedHashMap<>();
-        final Set<String> responded = new HashSet<>();
-        final Runnable[] timeoutHolder = new Runnable[1];
-        final Runnable[] settleHolder = new Runnable[1];
-
-        Runnable finishBatch = () -> {
-            byte[] bytes;
-            synchronized (stateLock) {
-                if (finished[0]) return;
-                finished[0] = true;
-                bytes = statesResponseBytes(states);
-            }
-            if (timeoutHolder[0] != null) mainHandler.removeCallbacks(timeoutHolder[0]);
-            if (settleHolder[0] != null) mainHandler.removeCallbacks(settleHolder[0]);
-            releaseMrpc();
-            tcs.trySetResult(bytes);
-        };
-
-        timeoutHolder[0] = finishBatch;
-        settleHolder[0] = finishBatch;
-        mainHandler.postDelayed(timeoutHolder[0], RPC_TIMEOUT_MS);
-
-        for (final String queryPath : uniquePaths) {
-            mrpc.RPC(queryPath, null, new Result.Callback() {
-                @Override
-                public void onSuccess(JsonElement value) {
-                    synchronized (stateLock) {
-                        if (finished[0]) return;
-                        states.put(queryPath, mergeStateValue(states.get(queryPath), value));
-                        responded.add(queryPath);
-                        if (responded.size() == uniquePaths.size() && !settleScheduled[0]) {
-                            settleScheduled[0] = true;
-                            mainHandler.postDelayed(settleHolder[0], QUERY_SETTLE_MS);
-                        }
-                    }
-                }
-            }, true);
-        }
-
-        return tcs.getTask();
-    }
-
-    /**
-     * Combines multiple MRPC node responses for the same path. Matching phone-app toggle
-     * semantics, boolean group paths resolve to true if any responding node is active.
-     */
-    private static JsonElement mergeStateValue(JsonElement existing, JsonElement incoming) {
-        if (incoming == null || incoming.isJsonNull()) {
-            return existing;
-        }
-        if (existing != null
-                && existing.isJsonPrimitive() && existing.getAsJsonPrimitive().isBoolean()
-                && incoming.isJsonPrimitive() && incoming.getAsJsonPrimitive().isBoolean()) {
-            return new JsonPrimitive(existing.getAsBoolean() || incoming.getAsBoolean());
-        }
-        return incoming;
     }
 
     private static byte[] okResponseBytes(String path, JsonElement state) {
@@ -375,17 +295,6 @@ public class EnlightWearListenerService extends WearableListenerService {
         obj.addProperty("ok", false);
         if (path != null) obj.addProperty("path", path);
         obj.add("error", error == null ? new JsonPrimitive("Unknown error") : error);
-        return toJsonBytes(obj);
-    }
-
-    private static byte[] statesResponseBytes(Map<String, JsonElement> states) {
-        JsonObject obj = new JsonObject();
-        obj.addProperty("ok", true);
-        JsonObject statesObj = new JsonObject();
-        for (Map.Entry<String, JsonElement> entry : states.entrySet()) {
-            statesObj.add(entry.getKey(), entry.getValue() == null ? JsonNull.INSTANCE : entry.getValue());
-        }
-        obj.add("states", statesObj);
         return toJsonBytes(obj);
     }
 

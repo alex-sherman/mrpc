@@ -75,9 +75,6 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         ControlViewHolder cvh = (ControlViewHolder) holder;
         cvh.bindItem(controlItems.get(position));
         cvh.setReorderMode(reorderMode);
-        if (!reorderMode) {
-            cvh.queryControlState();
-        }
     }
 
     public static class ControlViewHolder extends RecyclerView.ViewHolder {
@@ -97,10 +94,12 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
 
         protected void bindItem(ControlItem item) {
-            if(label != null)
+            if (label != null) {
                 label.setText(item.name);
+            }
             this.item = item;
-            setControlItemValue(item.state);
+            JsonElement cached = ControlStateStore.getState(item.path);
+            setControlItemValue(cached != null ? cached : item.state);
         }
 
         protected void setControlItemValue(JsonElement value) {
@@ -109,13 +108,19 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
         public void queryControlState() {
             final String path = item.path;
+            final boolean isToggle = item.type == ControlItem.ControlType.toggle;
+            final boolean[] receivedFirst = {false};
             MRPCActivity.mrpc(path, null, new Result.Callback() {
                 @Override
                 public void onSuccess(JsonElement value) {
-                    setControlItemValue(value);
+                    boolean mergeOr = isToggle && receivedFirst[0];
+                    receivedFirst[0] = true;
+                    JsonElement updated = ControlStateStore.recordQueryResult(
+                            itemView.getContext(), path, value, mergeOr);
+                    setControlItemValue(updated != null ? updated : value);
                 }
             });
-        };
+        }
     }
 
 }

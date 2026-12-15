@@ -18,6 +18,7 @@ import android.widget.Toast;
 import io.asherman.enlight.browser.DeviceBrowserActivity;
 import io.asherman.enlight.control.ControlItem;
 import io.asherman.enlight.control.ControlListAdapter;
+import io.asherman.enlight.control.ControlStateStore;
 import io.asherman.enlight.control.ControlSwitchDAO;
 import io.asherman.enlight.dialog.AddControlDialog;
 import io.asherman.enlight.dialog.ImportControlDialog;
@@ -43,8 +44,13 @@ public class MainActivity extends MRPCActivity {
     private static MainActivity single;
 
     public static void notifyDataSetChanged() {
-        if (single != null && single.recyclerView != null && single.recyclerView.getAdapter() != null) {
-            single.recyclerView.getAdapter().notifyDataSetChanged();
+        final MainActivity act = single;
+        if (act != null && act.recyclerView != null && act.recyclerView.getAdapter() != null) {
+            act.runOnUiThread(() -> {
+                if (act.recyclerView != null && act.recyclerView.getAdapter() != null) {
+                    act.recyclerView.getAdapter().notifyDataSetChanged();
+                }
+            });
         }
     }
 
@@ -69,6 +75,7 @@ public class MainActivity extends MRPCActivity {
         super.onStart();
         MRPCResponses.queryServiceMap(this, null);
         WearSyncManager.syncControls(this);
+        ControlStateStore.refreshAll(this, MRPCActivity.mrpc());
     }
 
     private void createReorderHelper() {
@@ -189,12 +196,7 @@ public class MainActivity extends MRPCActivity {
         int id = item.getItemId();
         if (id == R.id.refresh) {
             MRPCResponses.queryServiceMap(this, null);
-            for (int i = 0; i < recyclerView.getChildCount(); i++) {
-                RecyclerView.ViewHolder vh = recyclerView.findViewHolderForLayoutPosition(i);
-                if (vh instanceof ControlListAdapter.ControlViewHolder) {
-                    ((ControlListAdapter.ControlViewHolder) vh).queryControlState();
-                }
-            }
+            ControlStateStore.refreshAll(this, MRPCActivity.mrpc());
             return true;
         } else if (id == R.id.scanlayout) {
             initiateScan();

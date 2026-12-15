@@ -11,17 +11,15 @@ import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.nio.charset.StandardCharsets
 
-sealed interface SyncOutcome {
-    data class Success(
-        val controls: List<ControlItem>,
-        val phoneName: String?
-    ) : SyncOutcome
-
-    data object PhoneDisconnected : SyncOutcome
-    data class Failure(val message: String) : SyncOutcome
+sealed interface RefreshOutcome {
+    data class Sent(val phoneName: String?) : RefreshOutcome
+    data object PhoneDisconnected : RefreshOutcome
+    data class Failure(val message: String) : RefreshOutcome
 }
 
 sealed interface RpcOutcome {
@@ -30,15 +28,15 @@ sealed interface RpcOutcome {
     data class Failure(val message: String, val timeout: Boolean = false) : RpcOutcome
 }
 
-sealed interface StatesOutcome {
-    data class Success(val states: Map<String, JsonElement>) : StatesOutcome
-    data object PhoneDisconnected : StatesOutcome
-    data class Failure(val message: String) : StatesOutcome
-}
+data class DataLayerSnapshot(
+    val controls: List<ControlItem>?,
+    val states: Map<String, JsonElement>?
+)
 
 /**
- * Wear Data Layer repository handling `/enlight/controls` DataClient sync and Bluetooth
- * MessageClient RPC calls (`/enlight/rpc`, `/enlight/states`, `/enlight/sync`) to `:app`.
+ * Wear Data Layer repository observing `/enlight/controls` and `/enlight/states` from the phone's
+ * shared ControlStateStore, sending fire-and-forget `/enlight/refresh` pings, and dispatching
+ * user actions over `/enlight/rpc`.
  */
 class WearControlRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -49,6 +47,8 @@ class WearControlRepository(context: Context) {
     private val capabilityClient = Wearable.getCapabilityClient(appContext)
 
     private var dataListener: DataClient.OnDataChangedListener? = null
+    @Volatile
+    private var cachedPhoneNode: Node? = null
 
     fun loadCachedControls(): List<ControlItem> =
         WearJson.parseControls(prefs.getString(KEY_CACHED_CONTROLS, null))
@@ -57,25 +57,41 @@ class WearControlRepository(context: Context) {
         prefs.edit().putString(KEY_CACHED_CONTROLS, json).apply()
     }
 
-    fun startListening(onControlsUpdated: (List<ControlItem>) -> Unit) {
+    fun startListening(
+        onControlsUpdated: (List<ControlItem>) -> Unit,
+        onStatesUpdated: (Map<String, JsonElement>) -> Unit
+    ) {
         if (dataListener != null) return
         val listener = DataClient.OnDataChangedListener { dataEvents ->
-            var latestJson: String? = null
+            var latestControlsJson: String? = null
+            var latestStatesJson: String? = null
             for (event in dataEvents) {
-                if (event.type == DataEvent.TYPE_CHANGED &&
-                    event.dataItem.uri.path == WearConstants.PATH_CONTROLS
-                ) {
-                    val json = DataMapItem.fromDataItem(event.dataItem)
-                        .dataMap
-                        .getString(WearConstants.KEY_CONTROLS_JSON)
-                    if (json != null) {
-                        latestJson = json
+                if (event.type != DataEvent.TYPE_CHANGED) continue
+                when (event.dataItem.uri.path) {
+                    WearConstants.PATH_CONTROLS -> {
+                        val json = DataMapItem.fromDataItem(event.dataItem)
+                            .dataMap
+                            .getString(WearConstants.KEY_CONTROLS_JSON)
+                        if (json != null) {
+                            latestControlsJson = json
+                        }
+                    }
+                    WearConstants.PATH_STATES -> {
+                        val json = DataMapItem.fromDataItem(event.dataItem)
+                            .dataMap
+                            .getString(WearConstants.KEY_STATES_JSON)
+                        if (json != null) {
+                            latestStatesJson = json
+                        }
                     }
                 }
             }
-            if (latestJson != null) {
-                saveCachedControlsJson(latestJson)
-                onControlsUpdated(WearJson.parseControls(latestJson))
+            if (latestControlsJson != null) {
+                saveCachedControlsJson(latestControlsJson)
+                onControlsUpdated(WearJson.parseControls(latestControlsJson))
+            }
+            if (latestStatesJson != null) {
+                onStatesUpdated(WearJson.parseStates(latestStatesJson))
             }
         }
         dataListener = listener
@@ -89,24 +105,32 @@ class WearControlRepository(context: Context) {
         }
     }
 
-    suspend fun readControlsFromDataLayer(): List<ControlItem>? {
+    suspend fun readSnapshotFromDataLayer(): DataLayerSnapshot {
         return try {
-            val buffer = dataClient.getDataItems(Uri.parse("wear://*${WearConstants.PATH_CONTROLS}")).await()
+            val buffer = dataClient.getDataItems(Uri.parse("wear://*/enlight"), DataClient.FILTER_PREFIX).await()
             try {
-                var json: String? = null
+                var controlsJson: String? = null
+                var statesJson: String? = null
                 for (item in buffer) {
-                    if (item.uri.path == WearConstants.PATH_CONTROLS) {
-                        json = DataMapItem.fromDataItem(item)
-                            .dataMap
-                            .getString(WearConstants.KEY_CONTROLS_JSON)
+                    when (item.uri.path) {
+                        WearConstants.PATH_CONTROLS -> {
+                            controlsJson = DataMapItem.fromDataItem(item)
+                                .dataMap
+                                .getString(WearConstants.KEY_CONTROLS_JSON)
+                        }
+                        WearConstants.PATH_STATES -> {
+                            statesJson = DataMapItem.fromDataItem(item)
+                                .dataMap
+                                .getString(WearConstants.KEY_STATES_JSON)
+                        }
                     }
                 }
-                if (json != null) {
-                    saveCachedControlsJson(json)
-                    WearJson.parseControls(json)
-                } else {
-                    null
+                val controls = controlsJson?.let {
+                    saveCachedControlsJson(it)
+                    WearJson.parseControls(it)
                 }
+                val states = statesJson?.let { WearJson.parseStates(it) }
+                DataLayerSnapshot(controls = controls, states = states)
             } finally {
                 buffer.release()
             }
@@ -114,17 +138,23 @@ class WearControlRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Unable to read DataItems", e)
-            null
+            DataLayerSnapshot(controls = null, states = null)
         }
     }
 
-    suspend fun resolvePhoneNode(): Node? {
+    suspend fun resolvePhoneNode(forceRefresh: Boolean = false): Node? {
+        if (!forceRefresh) {
+            cachedPhoneNode?.let { return it }
+        }
         try {
             val capInfo = capabilityClient
                 .getCapability(WearConstants.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
                 .await()
             val capable = capInfo.nodes.sortedByDescending { it.isNearby }.firstOrNull()
-            if (capable != null) return capable
+            if (capable != null) {
+                cachedPhoneNode = capable
+                return capable
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,33 +163,35 @@ class WearControlRepository(context: Context) {
 
         return try {
             val nodes = nodeClient.connectedNodes.await()
-            nodes.sortedByDescending { it.isNearby }.firstOrNull()
+            nodes.sortedByDescending { it.isNearby }.firstOrNull().also { cachedPhoneNode = it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Failed to query connected nodes", e)
+            cachedPhoneNode = null
             null
         }
     }
 
-    suspend fun requestSync(): SyncOutcome {
-        val node = resolvePhoneNode() ?: return SyncOutcome.PhoneDisconnected
+    /**
+     * Triggers a non-blocking refresh on the phone's shared ControlStateStore. Updated controls
+     * and live states stream back automatically through DataClient (/enlight/controls, /enlight/states).
+     */
+    suspend fun requestRefresh(): RefreshOutcome {
+        val node = resolvePhoneNode(forceRefresh = true) ?: return RefreshOutcome.PhoneDisconnected
         return try {
-            val bytes = messageClient.sendRequest(node.id, WearConstants.PATH_SYNC, ByteArray(0)).await()
-            val payload = String(bytes, StandardCharsets.UTF_8)
-            val resp = WearJson.gson.fromJson(payload, SyncResponse::class.java)
-            if (resp != null && resp.ok) {
-                val valid = WearJson.filterValidControls(resp.controls)
-                saveCachedControlsJson(WearJson.gson.toJson(valid))
-                SyncOutcome.Success(valid, node.displayName)
-            } else {
-                SyncOutcome.Failure("Sync rejected by phone")
+            withTimeout(REQUEST_TIMEOUT_MS) {
+                messageClient.sendMessage(node.id, WearConstants.PATH_REFRESH, ByteArray(0)).await()
             }
+            RefreshOutcome.Sent(node.displayName)
+        } catch (e: TimeoutCancellationException) {
+            RefreshOutcome.Failure("Phone unreachable")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Sync request failed", e)
-            SyncOutcome.Failure(e.message ?: "Phone unreachable")
+            cachedPhoneNode = null
+            Log.w(TAG, "Refresh ping failed", e)
+            RefreshOutcome.Failure(e.message ?: "Phone unreachable")
         }
     }
 
@@ -168,47 +200,49 @@ class WearControlRepository(context: Context) {
         value: JsonElement?,
         resend: Boolean = true
     ): RpcOutcome {
+        val hadCached = cachedPhoneNode != null
         val node = resolvePhoneNode() ?: return RpcOutcome.PhoneDisconnected
+        val reqBytes = WearJson.gson.toJson(RpcRequest(path = path, value = value, resend = resend))
+            .toByteArray(StandardCharsets.UTF_8)
         return try {
-            val reqBytes = WearJson.gson.toJson(RpcRequest(path = path, value = value, resend = resend))
-                .toByteArray(StandardCharsets.UTF_8)
-            val respBytes = messageClient.sendRequest(node.id, WearConstants.PATH_RPC, reqBytes).await()
-            val respStr = String(respBytes, StandardCharsets.UTF_8)
-            val resp = WearJson.gson.fromJson(respStr, RpcResponse::class.java)
-            if (resp != null && resp.ok) {
-                RpcOutcome.Success(resp.path ?: path, resp.state)
-            } else {
-                val msg = WearJson.formatError(resp?.error)
-                    ?: if (resp?.timeout == true) "Device did not respond" else "RPC failed"
-                RpcOutcome.Failure(msg, timeout = resp?.timeout == true)
-            }
+            sendRpcToNode(node.id, path, reqBytes)
+        } catch (e: TimeoutCancellationException) {
+            RpcOutcome.Failure("Request timed out", timeout = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            cachedPhoneNode = null
+            if (hadCached) {
+                val refreshed = resolvePhoneNode(forceRefresh = true) ?: return RpcOutcome.PhoneDisconnected
+                return try {
+                    sendRpcToNode(refreshed.id, path, reqBytes)
+                } catch (retryEx: TimeoutCancellationException) {
+                    RpcOutcome.Failure("Request timed out", timeout = true)
+                } catch (retryEx: CancellationException) {
+                    throw retryEx
+                } catch (retryEx: Exception) {
+                    cachedPhoneNode = null
+                    Log.w(TAG, "RPC $path retry failed", retryEx)
+                    RpcOutcome.Failure(retryEx.message ?: "Bluetooth RPC failed")
+                }
+            }
             Log.w(TAG, "RPC $path failed", e)
             RpcOutcome.Failure(e.message ?: "Bluetooth RPC failed")
         }
     }
 
-    suspend fun queryStates(paths: List<String>): StatesOutcome {
-        val distinct = paths.filter { it.isNotBlank() }.distinct()
-        if (distinct.isEmpty()) return StatesOutcome.Success(emptyMap())
-        val node = resolvePhoneNode() ?: return StatesOutcome.PhoneDisconnected
-        return try {
-            val reqBytes = WearJson.gson.toJson(StatesRequest(distinct)).toByteArray(StandardCharsets.UTF_8)
-            val respBytes = messageClient.sendRequest(node.id, WearConstants.PATH_STATES, reqBytes).await()
-            val respStr = String(respBytes, StandardCharsets.UTF_8)
-            val resp = WearJson.gson.fromJson(respStr, StatesResponse::class.java)
-            if (resp != null && resp.ok) {
-                StatesOutcome.Success(resp.states ?: emptyMap())
-            } else {
-                StatesOutcome.Failure(WearJson.formatError(resp?.error) ?: "Failed to refresh states")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Batch states query failed", e)
-            StatesOutcome.Failure(e.message ?: "State refresh failed")
+    private suspend fun sendRpcToNode(nodeId: String, path: String, reqBytes: ByteArray): RpcOutcome {
+        val respBytes = withTimeout(REQUEST_TIMEOUT_MS) {
+            messageClient.sendRequest(nodeId, WearConstants.PATH_RPC, reqBytes).await()
+        }
+        val respStr = String(respBytes, StandardCharsets.UTF_8)
+        val resp = WearJson.gson.fromJson(respStr, RpcResponse::class.java)
+        return if (resp != null && resp.ok) {
+            RpcOutcome.Success(resp.path ?: path, resp.state)
+        } else {
+            val msg = WearJson.formatError(resp?.error)
+                ?: if (resp?.timeout == true) "Device did not respond" else "RPC failed"
+            RpcOutcome.Failure(msg, timeout = resp?.timeout == true)
         }
     }
 
@@ -216,5 +250,6 @@ class WearControlRepository(context: Context) {
         private const val TAG = "WearControlRepo"
         private const val PREFS_NAME = "enlight_wear_prefs"
         private const val KEY_CACHED_CONTROLS = "cached_controls_json"
+        private const val REQUEST_TIMEOUT_MS = 5000L
     }
 }

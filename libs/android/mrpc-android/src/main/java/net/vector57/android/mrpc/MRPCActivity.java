@@ -62,44 +62,72 @@ public class MRPCActivity extends AppCompatActivity {
     private boolean mrpcAcquired = false;
 
     /**
+     * Ensures an already-acquired MRPC instance matches the current Wi-Fi / HTTP proxy state
+     * without changing the reference count.
+     */
+    public static synchronized AndroidMRPC refreshTransport(Context context) {
+        if (open_mrpcs <= 0) {
+            return null;
+        }
+        return ensureTransport(context.getApplicationContext());
+    }
+
+    /**
      * Acquires a reference-counted shared AndroidMRPC instance safe for use from both
      * activities and background services (such as WearableListenerService) without
      * opening duplicate UDP sockets on port 50123.
      */
     public static synchronized AndroidMRPC acquire(Context context) {
-        Context appContext = context.getApplicationContext();
-        if (open_mrpcs == 0) {
-            WifiManager wifiMgr = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
-            if (wifilock == null && wifiMgr != null) {
-                wifilock = wifiMgr.createMulticastLock("just some tag text");
-            }
-            if (wifilock != null && !wifilock.isHeld()) {
-                wifilock.acquire();
-            }
-            if (BuildConfig.DEBUG && _mrpc != null) {
-                throw new AssertionError("Reference counting logic failure");
-            }
+        AndroidMRPC instance = ensureTransport(context.getApplicationContext());
+        if (instance == null) {
+            return null;
+        }
+        open_mrpcs++;
+        return instance;
+    }
 
-            Type t = new TypeToken<Map<String, List<PathCacheEntry.UUIDEntry>>>() {}.getType();
-            SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(appContext);
-            String pathCacheJSON = sharedPref.getString(path_cache_preference_key, "{}");
-            String proxyUrl = sharedPref.getString(proxy_url_preference_key, "");
-            String apiKey = sharedPref.getString(proxy_url_api_key_key, "");
-            String homeWiFiSSID = sharedPref.getString(home_wifi_ssid, "");
-            Boolean isHTTPS = sharedPref.getBoolean(proxy_url_is_https_key, false);
-            Map<String, List<PathCacheEntry.UUIDEntry>> pathCache;
-            try {
-                pathCache = MRPC.gson().fromJson(pathCacheJSON, t);
-            } catch (JsonSyntaxException e) {
-                pathCache = new HashMap<>();
+    private static AndroidMRPC ensureTransport(Context appContext) {
+        SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(appContext);
+        String proxyUrl = sharedPref.getString(proxy_url_preference_key, "");
+        String apiKey = sharedPref.getString(proxy_url_api_key_key, "");
+        String homeWiFiSSID = sharedPref.getString(home_wifi_ssid, "");
+        boolean isHTTPS = sharedPref.getBoolean(proxy_url_is_https_key, false);
+
+        WifiManager wifiMgr = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
+        WifiInfo wifiInfo = wifiMgr != null ? wifiMgr.getConnectionInfo() : null;
+        String ssid = wifiInfo != null ? wifiInfo.getSSID() : "";
+        boolean wifiCompleted = wifiInfo != null && wifiInfo.getSupplicantState() == SupplicantState.COMPLETED;
+        boolean homeMatches = homeWiFiSSID.equals("")
+                || ("\"" + homeWiFiSSID + "\"").equals(ssid)
+                || (TextUtils.isEmpty(proxyUrl) && "<unknown ssid>".equals(ssid));
+        boolean wantLocalUdp = homeMatches && wifiCompleted;
+
+        // If Wi-Fi <-> proxy mode changed while an instance is alive, recreate for the active transport.
+        if (_mrpc != null && _mrpc.isHttpProxy() == wantLocalUdp) {
+            if (_mrpc.mrpc != null) {
+                sharedPref.edit().putString(path_cache_preference_key, MRPC.gson().toJson(_mrpc.mrpc.getPathCache())).apply();
             }
-            WifiInfo wifiInfo = wifiMgr != null ? wifiMgr.getConnectionInfo() : null;
-            String ssid = wifiInfo != null ? wifiInfo.getSSID() : "";
-            boolean wifiCompleted = wifiInfo != null && wifiInfo.getSupplicantState() == SupplicantState.COMPLETED;
-            boolean homeMatches = homeWiFiSSID.equals("")
-                    || ("\"" + homeWiFiSSID + "\"").equals(ssid)
-                    || (TextUtils.isEmpty(proxyUrl) && "<unknown ssid>".equals(ssid));
-            if (homeMatches && wifiCompleted) {
+            _mrpc.close();
+            _mrpc = null;
+        }
+
+        if (_mrpc == null) {
+            if (wantLocalUdp) {
+                if (wifilock == null && wifiMgr != null) {
+                    wifilock = wifiMgr.createMulticastLock("just some tag text");
+                }
+                if (wifilock != null && !wifilock.isHeld()) {
+                    wifilock.acquire();
+                }
+
+                Type t = new TypeToken<Map<String, List<PathCacheEntry.UUIDEntry>>>() {}.getType();
+                String pathCacheJSON = sharedPref.getString(path_cache_preference_key, "{}");
+                Map<String, List<PathCacheEntry.UUIDEntry>> pathCache;
+                try {
+                    pathCache = MRPC.gson().fromJson(pathCacheJSON, t);
+                } catch (JsonSyntaxException e) {
+                    pathCache = new HashMap<>();
+                }
                 try {
                     InetAddress broadcast = Util.getBroadcastAddress(appContext);
                     if (broadcast == null) {
@@ -114,6 +142,9 @@ public class MRPCActivity extends AppCompatActivity {
                     return null;
                 }
             } else if (!TextUtils.isEmpty(proxyUrl)) {
+                if (wifilock != null && wifilock.isHeld()) {
+                    wifilock.release();
+                }
                 _mrpc = new AndroidMRPC(appContext, "http" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/rpc?api_key=" + apiKey);
             } else {
                 if (wifilock != null && wifilock.isHeld()) {
@@ -122,7 +153,6 @@ public class MRPCActivity extends AppCompatActivity {
                 return null;
             }
         }
-        open_mrpcs++;
         return _mrpc;
     }
 

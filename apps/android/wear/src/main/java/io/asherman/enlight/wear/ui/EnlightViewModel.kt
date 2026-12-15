@@ -5,10 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.asherman.enlight.wear.data.ColorPreset
 import io.asherman.enlight.wear.data.ControlItem
-import io.asherman.enlight.wear.data.ControlType
+import io.asherman.enlight.wear.data.RefreshOutcome
 import io.asherman.enlight.wear.data.RpcOutcome
-import io.asherman.enlight.wear.data.StatesOutcome
-import io.asherman.enlight.wear.data.SyncOutcome
 import io.asherman.enlight.wear.data.WearControlRepository
 import io.asherman.enlight.wear.data.WearJson
 import com.google.gson.JsonElement
@@ -43,21 +41,27 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
     private var lastLiveSliderSendMs = 0L
 
     fun startListening() {
-        repository.startListening { updated ->
-            _uiState.update { it.copy(controls = updated, phoneConnected = true) }
-            refreshStates(updated)
-        }
-        viewModelScope.launch {
-            val node = repository.resolvePhoneNode()
-            _uiState.update {
-                it.copy(
-                    phoneConnected = node != null,
-                    phoneName = node?.displayName
-                )
+        repository.startListening(
+            onControlsUpdated = { updated ->
+                _uiState.update { it.copy(controls = updated, phoneConnected = true) }
+            },
+            onStatesUpdated = { updatedStates ->
+                _uiState.update { current ->
+                    current.copy(
+                        states = current.states + updatedStates,
+                        phoneConnected = true,
+                        isSyncing = false
+                    )
+                }
             }
-            val dataLayerControls = repository.readControlsFromDataLayer()
-            if (dataLayerControls != null) {
-                _uiState.update { it.copy(controls = dataLayerControls) }
+        )
+        viewModelScope.launch {
+            val snapshot = repository.readSnapshotFromDataLayer()
+            _uiState.update { current ->
+                current.copy(
+                    controls = snapshot.controls ?: current.controls,
+                    states = if (snapshot.states != null) current.states + snapshot.states else current.states
+                )
             }
             syncAndRefresh()
         }
@@ -75,19 +79,19 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
     fun syncAndRefresh() {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true) }
-            when (val sync = repository.requestSync()) {
-                is SyncOutcome.Success -> {
+            when (val outcome = repository.requestRefresh()) {
+                is RefreshOutcome.Sent -> {
                     _uiState.update {
                         it.copy(
-                            controls = sync.controls,
                             phoneConnected = true,
-                            phoneName = sync.phoneName,
-                            isSyncing = false
+                            phoneName = outcome.phoneName
                         )
                     }
-                    refreshStates(sync.controls)
+                    // Clear the syncing indicator shortly even if no device states changed.
+                    delay(1200L)
+                    _uiState.update { it.copy(isSyncing = false) }
                 }
-                is SyncOutcome.PhoneDisconnected -> {
+                is RefreshOutcome.PhoneDisconnected -> {
                     _uiState.update {
                         it.copy(
                             phoneConnected = false,
@@ -97,36 +101,8 @@ class EnlightViewModel(application: Application) : AndroidViewModel(application)
                     }
                     showStatus("Phone disconnected")
                 }
-                is SyncOutcome.Failure -> {
+                is RefreshOutcome.Failure -> {
                     _uiState.update { it.copy(isSyncing = false) }
-                    showStatus(sync.message)
-                    refreshStates(_uiState.value.controls)
-                }
-            }
-        }
-    }
-
-    fun refreshStates(controls: List<ControlItem> = _uiState.value.controls) {
-        val queryPaths = controls
-            .filter { it.type == ControlType.toggle || it.type == ControlType.slider || it.type == ControlType.color }
-            .map { it.path }
-            .distinct()
-        if (queryPaths.isEmpty()) return
-
-        viewModelScope.launch {
-            when (val outcome = repository.queryStates(queryPaths)) {
-                is StatesOutcome.Success -> {
-                    _uiState.update { current ->
-                        current.copy(
-                            states = current.states + outcome.states,
-                            phoneConnected = true
-                        )
-                    }
-                }
-                is StatesOutcome.PhoneDisconnected -> {
-                    _uiState.update { it.copy(phoneConnected = false, phoneName = null) }
-                }
-                is StatesOutcome.Failure -> {
                     showStatus(outcome.message)
                 }
             }

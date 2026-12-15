@@ -8,6 +8,7 @@ import net.vector57.android.mrpc.MRPCActivity;
 import io.asherman.enlight.R;
 import io.asherman.enlight.control.drawable.EToggleButton;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 
 import net.vector57.mrpc.MRPC;
 import net.vector57.mrpc.Message;
@@ -38,26 +39,28 @@ public class ToggleViewHolder extends ControlListAdapter.ControlViewHolder {
             @Override
             public void onCheckedChanged(EToggleButton buttonView, boolean isChecked) {
                 MRPCActivity.mrpc(item.path, isChecked);
+                ControlStateStore.recordWrite(itemView.getContext(), item.path, new JsonPrimitive(isChecked));
             }
         });
     }
 
     @Override
     public void queryControlState() {
-        this.setControlItemValue(false);
         super.queryControlState();
     }
 
     @Override
     public void setControlItemValue(final JsonElement value) {
         super.setControlItemValue(value);
-        boolean bvalue = group_toggle.isChecked();
+        if (value == null || value.isJsonNull()) {
+            return;
+        }
         try {
             Boolean checked = MRPC.gson().fromJson(value, Boolean.class);
-            bvalue |= checked != null && checked;
-        }
-        catch(Exception e) { }
-        setControlItemValue(bvalue);
+            if (checked != null) {
+                setControlItemValue(checked);
+            }
+        } catch (Exception e) { }
     }
 
     @Override

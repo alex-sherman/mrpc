@@ -7,11 +7,12 @@ import com.google.gson.reflect.TypeToken
 
 object WearConstants {
     const val PATH_CONTROLS = "/enlight/controls"
-    const val PATH_RPC = "/enlight/rpc"
-    const val PATH_SYNC = "/enlight/sync"
     const val PATH_STATES = "/enlight/states"
+    const val PATH_RPC = "/enlight/rpc"
+    const val PATH_REFRESH = "/enlight/refresh"
 
     const val KEY_CONTROLS_JSON = "controls"
+    const val KEY_STATES_JSON = "states"
     const val KEY_UPDATED_AT = "updatedAt"
 
     const val CAPABILITY_PHONE = "enlight_phone"
@@ -160,6 +161,7 @@ fun buildWatchRows(controls: List<ControlItem>): List<WatchRow> {
 object WearJson {
     val gson: Gson = Gson()
     private val controlListType = object : TypeToken<List<ControlItem>>() {}.type
+    private val stateMapType = object : TypeToken<Map<String, JsonElement>>() {}.type
 
     fun parseControls(json: String?): List<ControlItem> {
         if (json.isNullOrBlank()) return emptyList()
@@ -168,6 +170,15 @@ object WearJson {
             parsed?.filterNotNull()?.filter { it.isValid } ?: emptyList()
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    fun parseStates(json: String?): Map<String, JsonElement> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return try {
+            gson.fromJson(json, stateMapType) ?: emptyMap()
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 
