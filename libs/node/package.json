@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node index.js",
     "call": "node scripts/call.js",
-    "bridge": "node scripts/bridge.js"
+    "bridge": "node scripts/bridge.js",
+    "proxy": "node scripts/proxy.js"
   },
   "files": [
     "src/"
