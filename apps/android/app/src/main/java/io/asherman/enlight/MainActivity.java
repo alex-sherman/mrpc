@@ -27,6 +27,7 @@ import io.asherman.enlight.wear.WearSyncManager;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 
+import net.vector57.android.mrpc.AndroidMRPC;
 import net.vector57.android.mrpc.MRPCActivity;
 
 public class MainActivity extends MRPCActivity {
@@ -70,11 +71,35 @@ public class MainActivity extends MRPCActivity {
         recyclerView.setAdapter(adapter);
     }
 
+    private void updateTransportSubtitle() {
+        if (getSupportActionBar() == null || isReorderMode) {
+            return;
+        }
+        AndroidMRPC mrpc = MRPCActivity.mrpc();
+        String label;
+        if (mrpc == null) {
+            label = "Offline";
+        } else if (mrpc.isHttpProxy()) {
+            label = "Proxy";
+        } else {
+            label = "Local Wi-Fi";
+        }
+        getSupportActionBar().setSubtitle(label);
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
+        updateTransportSubtitle();
         MRPCResponses.queryServiceMap(this, null);
         WearSyncManager.syncControls(this);
+        ControlStateStore.refreshAll(this, MRPCActivity.mrpc());
+    }
+
+    @Override
+    protected void onTransportReady() {
+        updateTransportSubtitle();
+        MRPCResponses.queryServiceMap(this, null);
         ControlStateStore.refreshAll(this, MRPCActivity.mrpc());
     }
 
@@ -195,6 +220,8 @@ public class MainActivity extends MRPCActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.refresh) {
+            MRPCActivity.refreshTransport(this);
+            updateTransportSubtitle();
             MRPCResponses.queryServiceMap(this, null);
             ControlStateStore.refreshAll(this, MRPCActivity.mrpc());
             return true;
@@ -219,9 +246,7 @@ public class MainActivity extends MRPCActivity {
             reorderHelper.attachToRecyclerView(null);
             adapter.setReorderMode(false);
             ControlSwitchDAO.saveControls(this);
-            if (getSupportActionBar() != null) {
-                getSupportActionBar().setSubtitle(null);
-            }
+            updateTransportSubtitle();
             return true;
         } else if (id == R.id.devices) {
             startActivity(new Intent(this, DeviceBrowserActivity.class));

@@ -51,11 +51,13 @@ public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
     @Override
     protected void setControlItemValue(JsonElement value) {
         super.setControlItemValue(value);
-        if(value != null && value.getAsJsonPrimitive().isNumber()) {
-            group_seek.setOnSeekBarChangeListener(null);
-            group_seek.setProgress((int) (value.getAsFloat() * 100));
-            attachListener();
+        int progress = 0;
+        if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+            progress = (int) (value.getAsFloat() * 100);
         }
+        group_seek.setOnSeekBarChangeListener(null);
+        group_seek.setProgress(progress);
+        attachListener();
     }
 
     @Override

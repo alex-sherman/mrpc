@@ -52,15 +52,16 @@ public class ToggleViewHolder extends ControlListAdapter.ControlViewHolder {
     @Override
     public void setControlItemValue(final JsonElement value) {
         super.setControlItemValue(value);
-        if (value == null || value.isJsonNull()) {
-            return;
+        boolean checked = false;
+        if (value != null && !value.isJsonNull()) {
+            try {
+                Boolean parsed = MRPC.gson().fromJson(value, Boolean.class);
+                if (parsed != null) {
+                    checked = parsed;
+                }
+            } catch (Exception e) { }
         }
-        try {
-            Boolean checked = MRPC.gson().fromJson(value, Boolean.class);
-            if (checked != null) {
-                setControlItemValue(checked);
-            }
-        } catch (Exception e) { }
+        setControlItemValue(checked);
     }
 
     @Override

@@ -2,6 +2,7 @@ package net.vector57.android.mrpc;
 
 import android.content.Context;
 import android.os.Handler;
+import android.util.Log;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -106,6 +107,7 @@ public class HttpMRPC {
                     final String msg = (t != null && t.getMessage() != null)
                             ? t.getMessage()
                             : "Proxy WebSocket connection failed";
+                    Log.w("HttpMRPC", "WebSocket failure: " + msg, t);
                     failPendingUnanswered(msg);
                 }
             });

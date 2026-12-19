@@ -1,8 +1,10 @@
 package net.vector57.android.mrpc;
 
+import android.Manifest;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.wifi.SupplicantState;
@@ -16,7 +18,10 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.WindowManager;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -58,6 +63,8 @@ public class MRPCActivity extends AppCompatActivity {
     public static String proxy_url_api_key_key = "MRPC_api_key";
     public static String proxy_url_is_https_key = "MRPC_url_is_https";
     public static String home_wifi_ssid = "MRPC_home_wifi_ssid";
+    private static final int REQUEST_LOCATION_PERMISSION = 1001;
+    private static boolean locationPermissionRequested = false;
     private static WifiManager.MulticastLock wifilock = null;
     private boolean mrpcAcquired = false;
 
@@ -101,6 +108,8 @@ public class MRPCActivity extends AppCompatActivity {
                 || ("\"" + homeWiFiSSID + "\"").equals(ssid)
                 || (TextUtils.isEmpty(proxyUrl) && "<unknown ssid>".equals(ssid));
         boolean wantLocalUdp = homeMatches && wifiCompleted;
+        Log.d("AndroidMRPC", "ensureTransport: ssid=" + ssid + " home=" + homeWiFiSSID
+                + " wifiCompleted=" + wifiCompleted + " wantLocalUdp=" + wantLocalUdp);
 
         // If Wi-Fi <-> proxy mode changed while an instance is alive, recreate for the active transport.
         if (_mrpc != null && _mrpc.isHttpProxy() == wantLocalUdp) {
@@ -256,9 +265,48 @@ public class MRPCActivity extends AppCompatActivity {
         }
     }
 
+    private void requestLocationPermissionIfNeeded() {
+        SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(this);
+        String homeWiFiSSID = sharedPref.getString(home_wifi_ssid, "");
+        if (TextUtils.isEmpty(homeWiFiSSID) || locationPermissionRequested) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            locationPermissionRequested = true;
+            ActivityCompat.requestPermissions(
+                    this,
+                    new String[]{
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                    },
+                    REQUEST_LOCATION_PERMISSION
+            );
+        }
+    }
+
+    protected void onTransportReady() {
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_LOCATION_PERMISSION
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED) {
+            if (mrpcAcquired) {
+                refreshTransport(this);
+            } else {
+                allocateMRPC();
+            }
+            onTransportReady();
+        }
+    }
+
     @Override
     protected void onStart() {
         allocateMRPC();
+        requestLocationPermissionIfNeeded();
         super.onStart();
     }
 

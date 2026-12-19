@@ -22,11 +22,17 @@
     <style name="EnlightActionBar" parent="Widget.AppCompat.ActionBar.Solid">
         <item name="background">@drawable/bg_actionbar</item>
         <item name="titleTextStyle">@style/EnlightActionBarTitle</item>
+        <item name="subtitleTextStyle">@style/EnlightActionBarSubtitle</item>
     </style>
 
     <style name="EnlightActionBarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
         <item name="android:textColor">@color/text_heading</item>
         <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="EnlightActionBarSubtitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">#d0ebd6</item>
+        <item name="android:textSize">12sp</item>
     </style>
 
     <style name="ControlLabelStyle">
