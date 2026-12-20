@@ -35,6 +35,7 @@ public class HttpMRPC {
 
     private final Handler mainHandler;
     private final String wsUrl;
+    private final String bearerToken;
     private final AtomicInteger nextId = new AtomicInteger(0);
     private final ConcurrentHashMap<Integer, PendingCall> pending = new ConcurrentHashMap<>();
     private final Object socketLock = new Object();
@@ -70,7 +71,12 @@ public class HttpMRPC {
     }
 
     public HttpMRPC(Context ctx, String wsUrl) {
+        this(ctx, wsUrl, null);
+    }
+
+    public HttpMRPC(Context ctx, String wsUrl, String bearerToken) {
         this.wsUrl = wsUrl;
+        this.bearerToken = bearerToken;
         this.mainHandler = new Handler(ctx.getApplicationContext().getMainLooper());
         ensureConnected();
     }
@@ -83,7 +89,11 @@ public class HttpMRPC {
             if (webSocket != null) {
                 return webSocket;
             }
-            Request request = new Request.Builder().url(wsUrl).build();
+            Request.Builder reqBuilder = new Request.Builder().url(wsUrl);
+            if (bearerToken != null && !bearerToken.isEmpty()) {
+                reqBuilder.header("Authorization", "Bearer " + bearerToken);
+            }
+            Request request = reqBuilder.build();
             webSocket = getClient().newWebSocket(request, new WebSocketListener() {
                 @Override
                 public void onMessage(WebSocket ws, String text) {

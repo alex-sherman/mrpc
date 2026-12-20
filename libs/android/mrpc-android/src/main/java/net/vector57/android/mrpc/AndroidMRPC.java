@@ -22,6 +22,7 @@ public class AndroidMRPC {
     private Handler mainHandler;
     private HttpMRPC httpMRPC;
     private String proxyUrl;
+    private String bearerToken;
     public MRPC mrpc;
 
     public AndroidMRPC(Context mainContext, InetAddress broadcastAddress, Map<String, List<PathCacheEntry.UUIDEntry>> pathCache) throws SocketException {
@@ -30,9 +31,20 @@ public class AndroidMRPC {
     }
 
     public AndroidMRPC(Context mainContext, String proxyURL) {
-        httpMRPC = new HttpMRPC(mainContext, proxyURL);
+        this(mainContext, proxyURL, null);
+    }
+
+    public AndroidMRPC(Context mainContext, String proxyURL, String bearerToken) {
+        httpMRPC = new HttpMRPC(mainContext, proxyURL, bearerToken);
         this.proxyUrl = proxyURL;
+        this.bearerToken = bearerToken;
         init(mainContext);
+    }
+
+    public boolean matchesProxy(String url, String token) {
+        String curUrl = proxyUrl == null ? "" : proxyUrl;
+        String curTok = bearerToken == null ? "" : bearerToken;
+        return curUrl.equals(url == null ? "" : url) && curTok.equals(token == null ? "" : token);
     }
 
     private void init(Context ctx) {

@@ -1,38 +1,114 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
+import qrcode from "qrcode-terminal";
 import { WebSocketServer } from "ws";
 import MRPC from "../src/mrpc.js";
 
-function parseArgs(argv) {
+export function parseProxyArgs(argv, defaults = {}) {
   const args = {
-    host: process.env.HOST || "127.0.0.1",
-    port: Number(process.env.PORT || 8080),
+    enabled: process.env.MRPC_PROXY_ENABLED !== "0",
+    host: defaults.host || process.env.MRPC_PROXY_HOST || process.env.HOST || "127.0.0.1",
+    port: Number(defaults.port || process.env.MRPC_PROXY_PORT || process.env.PORT || 8080),
     apiKey: process.env.MRPC_API_KEY || "",
+    tokenFile: defaults.tokenFile || process.env.MRPC_TOKEN_FILE || ".data/proxy-token",
+    publicUrl: process.env.MRPC_PUBLIC_URL || "",
+    rotateToken: false,
+    showQr: process.env.MRPC_SHOW_QR === "1",
+    qrOnly: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--host" && argv[i + 1]) {
+    if ((arg === "--host" || arg === "--proxy-host") && argv[i + 1]) {
       args.host = argv[++i];
     } else if (arg.startsWith("--host=")) {
       args.host = arg.slice("--host=".length);
-    } else if (arg === "--port" && argv[i + 1]) {
+    } else if (arg.startsWith("--proxy-host=")) {
+      args.host = arg.slice("--proxy-host=".length);
+    } else if ((arg === "--port" || arg === "--proxy-port") && argv[i + 1]) {
       args.port = Number(argv[++i]);
     } else if (arg.startsWith("--port=")) {
       args.port = Number(arg.slice("--port=".length));
+    } else if (arg.startsWith("--proxy-port=")) {
+      args.port = Number(arg.slice("--proxy-port=".length));
     } else if (arg === "--api-key" && argv[i + 1]) {
       args.apiKey = argv[++i];
     } else if (arg.startsWith("--api-key=")) {
       args.apiKey = arg.slice("--api-key=".length);
+    } else if (arg === "--token-file" && argv[i + 1]) {
+      args.tokenFile = argv[++i];
+    } else if (arg.startsWith("--token-file=")) {
+      args.tokenFile = arg.slice("--token-file=".length);
+    } else if (arg === "--public-url" && argv[i + 1]) {
+      args.publicUrl = argv[++i];
+    } else if (arg.startsWith("--public-url=")) {
+      args.publicUrl = arg.slice("--public-url=".length);
+    } else if (arg === "--rotate-token") {
+      args.rotateToken = true;
+    } else if (arg === "--show-qr") {
+      args.showQr = true;
+    } else if (arg === "--qr-only") {
+      args.showQr = true;
+      args.qrOnly = true;
+    } else if (arg === "--no-proxy") {
+      args.enabled = false;
     }
   }
   return args;
+}
+
+export function loadOrCreateToken(tokenFile, { rotate = false } = {}) {
+  const resolved = path.resolve(tokenFile);
+  if (!rotate && fs.existsSync(resolved)) {
+    const existing = fs.readFileSync(resolved, "utf8").trim();
+    if (existing) {
+      return { token: existing, created: false, path: resolved };
+    }
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, `${token}\n`, { mode: 0o600 });
+  return { token, created: true, path: resolved };
+}
+
+export function buildQrPayload(token, publicUrl = "") {
+  const payload = { token };
+  if (publicUrl) {
+    const trimmed = publicUrl.trim().replace(/\/+$/, "");
+    const hasScheme = /^https?:\/\//i.test(trimmed);
+    const parsed = new URL(hasScheme ? trimmed : `https://${trimmed}`);
+    payload.https = parsed.protocol === "https:";
+    payload.proxy_url = `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
+  }
+  return JSON.stringify(payload);
+}
+
+export function printQr(token, publicUrl) {
+  const payload = buildQrPayload(token, publicUrl);
+  console.log("\nScan this QR code in Enlight (Preferences -> Scan Proxy QR):");
+  qrcode.generate(payload, { small: true });
+  if (!publicUrl) {
+    console.log("Tip: pass --public-url=https://your-host to include the Proxy URL in the QR code.\n");
+  }
 }
 
 function keysMatch(expected, actual) {
   const a = Buffer.from(expected);
   const b = Buffer.from(actual);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function extractToken(req, url) {
+  const auth = req.headers.authorization;
+  if (typeof auth === "string") {
+    const match = auth.match(/^Bearer\s+(.+)$/i);
+    if (match) {
+      return match[1].trim();
+    }
+  }
+  return url.searchParams.get("api_key") || "";
 }
 
 function sendJson(res, status, data) {
@@ -73,7 +149,7 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
     }
 
     if (apiKey) {
-      const provided = url.searchParams.get("api_key") || "";
+      const provided = extractToken(req, url);
       if (!keysMatch(apiKey, provided)) {
         sendJson(res, 401, { error: "Unauthorized" });
         return;
@@ -150,7 +226,7 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
       return;
     }
     if (apiKey) {
-      const provided = url.searchParams.get("api_key") || "";
+      const provided = extractToken(req, url);
       if (!keysMatch(apiKey, provided)) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();
@@ -169,14 +245,38 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
   return server;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { host, port, apiKey } = parseArgs(process.argv.slice(2));
-  const mrpc = new MRPC();
-  const server = createProxyServer(mrpc, { apiKey });
+export function startProxy(mrpc, opts) {
+  let apiKey = opts.apiKey;
+  let tokenSource = "env/arg";
+  if (!apiKey) {
+    const loaded = loadOrCreateToken(opts.tokenFile, { rotate: opts.rotateToken });
+    apiKey = loaded.token;
+    tokenSource = loaded.created ? `generated (${loaded.path})` : `loaded (${loaded.path})`;
+  }
 
-  server.listen(port, host, () => {
-    console.log(`MRPC proxy listening on http://${host}:${port} (/api/rpc, /api/ws)${apiKey ? " (API key enabled)" : ""}`);
+  if (opts.showQr) {
+    printQr(apiKey, opts.publicUrl);
+  }
+  if (opts.qrOnly) {
+    return null;
+  }
+
+  const server = createProxyServer(mrpc, { apiKey });
+  server.listen(opts.port, opts.host, () => {
+    console.log(`MRPC proxy listening on http://${opts.host}:${opts.port} (/api/rpc, /api/ws) [bearer auth: ${tokenSource}]`);
   });
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const opts = parseProxyArgs(process.argv.slice(2));
+  if (opts.qrOnly) {
+    startProxy(null, opts);
+    process.exit(0);
+  }
+
+  const mrpc = new MRPC();
+  const server = startProxy(mrpc, opts);
 
   const shutdown = () => {
     server.close(() => {

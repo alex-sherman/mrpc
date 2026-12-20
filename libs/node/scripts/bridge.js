@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import path from "node:path";
 import { Endpoint, Environment, Logger, ServerNode, StorageService, VendorId } from "@matter/main";
 import { BridgedDeviceBasicInformationServer } from "@matter/main/behaviors/bridged-device-basic-information";
 import { OnOffLightDevice } from "@matter/main/devices/on-off-light";
@@ -12,12 +13,28 @@ import { DoorLockDevice } from "@matter/main/devices/door-lock";
 import { AggregatorEndpoint } from "@matter/main/endpoints/aggregator";
 import MRPC from "../src/mrpc.js";
 import { DoorLock } from "@matter/main/clusters";
+import { parseProxyArgs, startProxy } from "./proxy.js";
+
+function parseStoragePath(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--storage-path" && argv[i + 1]) {
+      return argv[i + 1];
+    }
+    if (arg.startsWith("--storage-path=")) {
+      return arg.slice("--storage-path=".length);
+    }
+  }
+  return ".data";
+}
 
 /** Initialize configuration values */
 const uniqueId = "1763334410562";
+const argv = process.argv.slice(2);
+const storagePath = parseStoragePath(argv);
 
 const storageService = Environment.default.get(StorageService);
-storageService.location = ".data";
+storageService.location = storagePath;
 Logger.level = "INFO";
 
 const server = await ServerNode.create({
@@ -100,5 +117,13 @@ for (let i = 0; i < locks.length; i++) {
   });
 }
 
+const proxyOpts = parseProxyArgs(argv, { tokenFile: path.join(storagePath, "proxy-token") });
+const proxyServer = proxyOpts.enabled ? startProxy(mrpc, proxyOpts) : null;
+
 await server.start();
-server.lifecycle.offline.on(() => mrpc.close());
+server.lifecycle.offline.on(() => {
+  if (proxyServer) {
+    proxyServer.close();
+  }
+  mrpc.close();
+});

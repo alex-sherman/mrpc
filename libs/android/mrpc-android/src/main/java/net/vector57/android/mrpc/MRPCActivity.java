@@ -111,8 +111,15 @@ public class MRPCActivity extends AppCompatActivity {
         Log.d("AndroidMRPC", "ensureTransport: ssid=" + ssid + " home=" + homeWiFiSSID
                 + " wifiCompleted=" + wifiCompleted + " wantLocalUdp=" + wantLocalUdp);
 
-        // If Wi-Fi <-> proxy mode changed while an instance is alive, recreate for the active transport.
-        if (_mrpc != null && _mrpc.isHttpProxy() == wantLocalUdp) {
+        String wsUrl = !TextUtils.isEmpty(proxyUrl)
+                ? "ws" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/ws"
+                : "";
+
+        // If Wi-Fi <-> proxy mode or proxy config changed while an instance is alive, recreate.
+        boolean transportChanged = _mrpc != null
+                && (_mrpc.isHttpProxy() == wantLocalUdp
+                || (!wantLocalUdp && !_mrpc.matchesProxy(wsUrl, apiKey)));
+        if (transportChanged) {
             if (_mrpc.mrpc != null) {
                 sharedPref.edit().putString(path_cache_preference_key, MRPC.gson().toJson(_mrpc.mrpc.getPathCache())).apply();
             }
@@ -150,11 +157,11 @@ public class MRPCActivity extends AppCompatActivity {
                     }
                     return null;
                 }
-            } else if (!TextUtils.isEmpty(proxyUrl)) {
+            } else if (!TextUtils.isEmpty(wsUrl)) {
                 if (wifilock != null && wifilock.isHeld()) {
                     wifilock.release();
                 }
-                _mrpc = new AndroidMRPC(appContext, "ws" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/ws?api_key=" + apiKey);
+                _mrpc = new AndroidMRPC(appContext, wsUrl, apiKey);
             } else {
                 if (wifilock != null && wifilock.isHeld()) {
                     wifilock.release();
