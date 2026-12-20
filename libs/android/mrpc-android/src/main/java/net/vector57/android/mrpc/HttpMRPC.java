@@ -41,18 +41,22 @@ public class HttpMRPC {
     private final Object socketLock = new Object();
 
     private WebSocket webSocket;
+    private volatile boolean socketOpen = false;
     private volatile boolean closed = false;
 
     private static final class PendingCall {
         final int id;
         final boolean isQuery;
+        final long windowMs;
         final Result.Callback callback;
         final Runnable timeoutRunnable;
+        volatile boolean timeoutScheduled = false;
         volatile boolean gotResponse = false;
 
-        PendingCall(int id, boolean isQuery, Result.Callback callback, Runnable timeoutRunnable) {
+        PendingCall(int id, boolean isQuery, long windowMs, Result.Callback callback, Runnable timeoutRunnable) {
             this.id = id;
             this.isQuery = isQuery;
+            this.windowMs = windowMs;
             this.callback = callback;
             this.timeoutRunnable = timeoutRunnable;
         }
@@ -61,9 +65,9 @@ public class HttpMRPC {
     private static synchronized OkHttpClient getClient() {
         if (sharedClient == null) {
             sharedClient = new OkHttpClient.Builder()
-                    .connectTimeout(3, TimeUnit.SECONDS)
+                    .connectTimeout(5, TimeUnit.SECONDS)
                     .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .writeTimeout(3, TimeUnit.SECONDS)
+                    .writeTimeout(5, TimeUnit.SECONDS)
                     .pingInterval(20, TimeUnit.SECONDS)
                     .build();
         }
@@ -95,6 +99,16 @@ public class HttpMRPC {
             }
             Request request = reqBuilder.build();
             webSocket = getClient().newWebSocket(request, new WebSocketListener() {
+                @Override
+                public void onOpen(WebSocket ws, Response response) {
+                    synchronized (socketLock) {
+                        if (webSocket == ws) {
+                            socketOpen = true;
+                        }
+                    }
+                    startPendingTimeouts();
+                }
+
                 @Override
                 public void onMessage(WebSocket ws, String text) {
                     handleMessage(text);
@@ -129,6 +143,22 @@ public class HttpMRPC {
         synchronized (socketLock) {
             if (webSocket == ws) {
                 webSocket = null;
+                socketOpen = false;
+            }
+        }
+    }
+
+    private void startPendingTimeouts() {
+        for (PendingCall call : pending.values()) {
+            scheduleTimeoutIfNeeded(call);
+        }
+    }
+
+    private void scheduleTimeoutIfNeeded(PendingCall call) {
+        synchronized (call) {
+            if (!call.timeoutScheduled) {
+                call.timeoutScheduled = true;
+                mainHandler.postDelayed(call.timeoutRunnable, call.windowMs);
             }
         }
     }
@@ -202,6 +232,7 @@ public class HttpMRPC {
         args.add("value", MRPC.gson().toJsonTree(value));
         final String jsonBody = MRPC.gson().toJson(args);
 
+        PendingCall call = null;
         if (callback != null) {
             final Runnable timeout = () -> {
                 PendingCall removed = pending.remove(id);
@@ -209,11 +240,15 @@ public class HttpMRPC {
                     removed.callback.onFailure(new JsonPrimitive("Proxy request timed out"));
                 }
             };
-            pending.put(id, new PendingCall(id, isQuery, callback, timeout));
-            mainHandler.postDelayed(timeout, isQuery ? QUERY_WINDOW_MS : WRITE_WINDOW_MS);
+            long windowMs = isQuery ? QUERY_WINDOW_MS : WRITE_WINDOW_MS;
+            call = new PendingCall(id, isQuery, windowMs, callback, timeout);
+            pending.put(id, call);
         }
 
         WebSocket ws = ensureConnected();
+        if (call != null && socketOpen) {
+            scheduleTimeoutIfNeeded(call);
+        }
         boolean sent = (ws != null && ws.send(jsonBody));
         if (!sent && !closed) {
             clearSocket(ws);
