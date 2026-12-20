@@ -6,7 +6,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.RouteInfo;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
@@ -40,10 +44,13 @@ import net.vector57.mrpc.Result;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /**
  * Created by Alex Sherman on 12/20/2016.
@@ -63,6 +70,7 @@ public class MRPCActivity extends AppCompatActivity {
     public static String proxy_url_api_key_key = "MRPC_api_key";
     public static String proxy_url_is_https_key = "MRPC_url_is_https";
     public static String home_wifi_ssid = "MRPC_home_wifi_ssid";
+    public static String home_wifi_fingerprint_key = "MRPC_home_wifi_fingerprint";
     private static final int REQUEST_LOCATION_PERMISSION = 1001;
     private static boolean locationPermissionRequested = false;
     private static WifiManager.MulticastLock wifilock = null;
@@ -93,6 +101,53 @@ public class MRPCActivity extends AppCompatActivity {
         return instance;
     }
 
+    private static String getWifiLinkFingerprint(Context appContext) {
+        ConnectivityManager cm = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) {
+            return null;
+        }
+        Network active = cm.getActiveNetwork();
+        if (active == null) {
+            return null;
+        }
+        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            return null;
+        }
+        LinkProperties lp = cm.getLinkProperties(active);
+        if (lp == null) {
+            return null;
+        }
+
+        TreeSet<String> gateways = new TreeSet<>();
+        for (RouteInfo route : lp.getRoutes()) {
+            if (!route.isDefaultRoute()) {
+                continue;
+            }
+            InetAddress gw = route.getGateway();
+            if (gw instanceof Inet4Address || (gw instanceof Inet6Address && gw.isLinkLocalAddress())) {
+                String host = gw.getHostAddress();
+                if (host != null) {
+                    int pct = host.indexOf('%');
+                    gateways.add(pct >= 0 ? host.substring(0, pct) : host);
+                }
+            }
+        }
+        TreeSet<String> dns4 = new TreeSet<>();
+        for (InetAddress dns : lp.getDnsServers()) {
+            if (dns instanceof Inet4Address && dns.getHostAddress() != null) {
+                dns4.add(dns.getHostAddress());
+            }
+        }
+        String domains = lp.getDomains() != null ? lp.getDomains().trim() : "";
+        if (gateways.isEmpty() && dns4.isEmpty() && domains.isEmpty()) {
+            return null;
+        }
+        return "gw=" + TextUtils.join(",", gateways)
+                + "|dns=" + TextUtils.join(",", dns4)
+                + "|dom=" + domains;
+    }
+
     private static AndroidMRPC ensureTransport(Context appContext) {
         SharedPreferences sharedPref = PreferenceManager.getDefaultSharedPreferences(appContext);
         String proxyUrl = sharedPref.getString(proxy_url_preference_key, "");
@@ -104,12 +159,25 @@ public class MRPCActivity extends AppCompatActivity {
         WifiInfo wifiInfo = wifiMgr != null ? wifiMgr.getConnectionInfo() : null;
         String ssid = wifiInfo != null ? wifiInfo.getSSID() : "";
         boolean wifiCompleted = wifiInfo != null && wifiInfo.getSupplicantState() == SupplicantState.COMPLETED;
-        boolean homeMatches = homeWiFiSSID.equals("")
-                || ("\"" + homeWiFiSSID + "\"").equals(ssid)
+        boolean ssidMatches = !homeWiFiSSID.isEmpty() && ("\"" + homeWiFiSSID + "\"").equals(ssid);
+        String currentFingerprint = wifiCompleted ? getWifiLinkFingerprint(appContext) : null;
+        if (ssidMatches && currentFingerprint != null) {
+            if (!currentFingerprint.equals(sharedPref.getString(home_wifi_fingerprint_key, ""))) {
+                sharedPref.edit().putString(home_wifi_fingerprint_key, currentFingerprint).apply();
+            }
+        }
+        boolean fingerprintMatches = "<unknown ssid>".equals(ssid)
+                && currentFingerprint != null
+                && !homeWiFiSSID.isEmpty()
+                && currentFingerprint.equals(sharedPref.getString(home_wifi_fingerprint_key, ""));
+        boolean homeMatches = homeWiFiSSID.isEmpty()
+                || ssidMatches
+                || fingerprintMatches
                 || (TextUtils.isEmpty(proxyUrl) && "<unknown ssid>".equals(ssid));
         boolean wantLocalUdp = homeMatches && wifiCompleted;
         Log.d("AndroidMRPC", "ensureTransport: ssid=" + ssid + " home=" + homeWiFiSSID
-                + " wifiCompleted=" + wifiCompleted + " wantLocalUdp=" + wantLocalUdp);
+                + " wifiCompleted=" + wifiCompleted + " fpMatch=" + fingerprintMatches
+                + " wantLocalUdp=" + wantLocalUdp);
 
         String wsUrl = !TextUtils.isEmpty(proxyUrl)
                 ? "ws" + (isHTTPS ? "s" : "") + "://" + proxyUrl + "/api/ws"
