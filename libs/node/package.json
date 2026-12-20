@@ -10,7 +10,9 @@
     "start": "node index.js",
     "call": "node scripts/call.js",
     "bridge": "node scripts/bridge.js",
-    "proxy": "node scripts/proxy.js"
+    "proxy": "node scripts/proxy.js",
+    "matter-pair": "node scripts/matter-cli.js pair",
+    "matter-devices": "node scripts/matter-cli.js devices"
   },
   "files": [
     "src/"

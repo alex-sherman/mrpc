@@ -13,6 +13,7 @@ import { DoorLockDevice } from "@matter/main/devices/door-lock";
 import { AggregatorEndpoint } from "@matter/main/endpoints/aggregator";
 import MRPC from "../src/mrpc.js";
 import { DoorLock } from "@matter/main/clusters";
+import { MatterBridge } from "../src/matter-bridge.js";
 import { parseProxyArgs, startProxy } from "./proxy.js";
 
 function parseStoragePath(argv) {
@@ -117,10 +118,12 @@ for (let i = 0; i < locks.length; i++) {
   });
 }
 
+const matterBridge = new MatterBridge(server, mrpc, { storagePath });
 const proxyOpts = parseProxyArgs(argv, { tokenFile: path.join(storagePath, "proxy-token") });
-const proxyServer = proxyOpts.enabled ? startProxy(mrpc, proxyOpts) : null;
+const proxyServer = proxyOpts.enabled ? startProxy(mrpc, { ...proxyOpts, matterBridge }) : null;
 
 await server.start();
+matterBridge.start();
 server.lifecycle.offline.on(() => {
   if (proxyServer) {
     proxyServer.close();

@@ -134,7 +134,7 @@ function readBody(req, maxBytes = 64 * 1024) {
   });
 }
 
-export function createProxyServer(mrpc, { apiKey = "" } = {}) {
+export function createProxyServer(mrpc, { apiKey = "", matterBridge = null } = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
@@ -143,7 +143,9 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
       return;
     }
 
-    if (req.method !== "POST" || url.pathname !== "/api/rpc") {
+    const isMatterRoute = matterBridge && url.pathname.startsWith("/api/matter/");
+    const isRpcRoute = req.method === "POST" && url.pathname === "/api/rpc";
+    if (!isRpcRoute && !isMatterRoute) {
       sendJson(res, 404, { error: "Not found" });
       return;
     }
@@ -154,6 +156,38 @@ export function createProxyServer(mrpc, { apiKey = "" } = {}) {
         sendJson(res, 401, { error: "Unauthorized" });
         return;
       }
+    }
+
+    if (isMatterRoute) {
+      try {
+        if (req.method === "GET" && url.pathname === "/api/matter/devices") {
+          sendJson(res, 200, matterBridge.listDevices());
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/matter/pair") {
+          const body = JSON.parse(await readBody(req));
+          const result = await matterBridge.pair(body || {});
+          sendJson(res, 200, result);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/matter/alias") {
+          const body = JSON.parse(await readBody(req));
+          const result = matterBridge.setAlias(body?.key, body?.aliases ?? body?.alias);
+          sendJson(res, 200, result);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/matter/unpair") {
+          const body = JSON.parse(await readBody(req));
+          const result = await matterBridge.unpair(body?.nodeId);
+          sendJson(res, 200, result);
+          return;
+        }
+        sendJson(res, 404, { error: "Not found" });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        sendJson(res, 400, { error: message });
+      }
+      return;
     }
 
     let payload;
@@ -261,7 +295,7 @@ export function startProxy(mrpc, opts) {
     return null;
   }
 
-  const server = createProxyServer(mrpc, { apiKey });
+  const server = createProxyServer(mrpc, { apiKey, matterBridge: opts.matterBridge || null });
   server.listen(opts.port, opts.host, () => {
     console.log(`MRPC proxy listening on http://${opts.host}:${opts.port} (/api/rpc, /api/ws) [bearer auth: ${tokenSource}]`);
   });
