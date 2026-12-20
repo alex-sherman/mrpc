@@ -33,6 +33,7 @@ public class EButton extends View {
     protected Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     protected Paint accentBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     protected Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     protected Path clipPath = new Path();
     protected RectF innerBounds;
     protected int defaultFillColor;
@@ -40,8 +41,10 @@ public class EButton extends View {
     protected int defaultBorderColor;
     protected int defaultAccentColor;
     protected int defaultTextColor;
+    protected int mutedTextColor;
     private float textSize;
     private String text;
+    private String subtitle;
 
     public EButton(Context context) {
         this(context, null);
@@ -67,6 +70,7 @@ public class EButton extends View {
         defaultBorderColor = ContextCompat.getColor(context, R.color.border_subtle);
         defaultAccentColor = ContextCompat.getColor(context, R.color.green_primary);
         defaultTextColor = ContextCompat.getColor(context, R.color.text_main);
+        mutedTextColor = ContextCompat.getColor(context, R.color.text_muted);
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(defaultFillColor);
@@ -90,6 +94,12 @@ public class EButton extends View {
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         textPaint.setLetterSpacing(0.04f);
 
+        subtitlePaint.setColor(mutedTextColor);
+        subtitlePaint.setTextSize(10.5f * density);
+        subtitlePaint.setTextAlign(Paint.Align.CENTER);
+        subtitlePaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        subtitlePaint.setLetterSpacing(0.06f);
+
         setClickable(true);
     }
 
@@ -100,6 +110,15 @@ public class EButton extends View {
 
     public String getText() {
         return this.text;
+    }
+
+    public void setSubtitle(String subtitle) {
+        this.subtitle = subtitle;
+        invalidate();
+    }
+
+    public String getSubtitle() {
+        return this.subtitle;
     }
 
     @Override
@@ -162,9 +181,18 @@ public class EButton extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float lineHeight = (fm.descent - fm.ascent) * 1.15f;
         float totalHeight = lineHeight * toDraw.size();
-        float startY = bounds.centerY() - totalHeight / 2f - fm.ascent + (accentBarHeight * 0.35f);
+        boolean hasSubtitle = subtitle != null && !subtitle.isEmpty();
+        Paint.FontMetrics subFm = hasSubtitle ? subtitlePaint.getFontMetrics() : null;
+        float subGap = hasSubtitle ? 4f * density : 0f;
+        float subHeight = hasSubtitle ? (subFm.descent - subFm.ascent) : 0f;
+        float combinedHeight = totalHeight + subGap + subHeight;
+        float startY = bounds.centerY() - combinedHeight / 2f - fm.ascent + (accentBarHeight * 0.35f);
         for (int i = 0; i < toDraw.size(); i++) {
             canvas.drawText(toDraw.get(i), bounds.centerX(), startY + i * lineHeight, textPaint);
+        }
+        if (hasSubtitle) {
+            float subY = bounds.centerY() - combinedHeight / 2f + totalHeight + subGap - subFm.ascent + (accentBarHeight * 0.35f);
+            canvas.drawText(subtitle.toUpperCase(), bounds.centerX(), subY, subtitlePaint);
         }
     }
 

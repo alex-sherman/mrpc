@@ -359,7 +359,11 @@ private fun CompactToggleTile(
                 )
             } else {
                 Text(
-                    text = if (checked) "ON" else "OFF",
+                    text = if (item.isLock) {
+                        if (checked) "LOCKED" else "UNLOCKED"
+                    } else {
+                        if (checked) "ON" else "OFF"
+                    },
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,

@@ -35,6 +35,9 @@ data class ControlItem(
     val isValid: Boolean
         get() = path.isNotBlank() && name.isNotBlank() && type != null
 
+    val isLock: Boolean
+        get() = path.endsWith(".lock")
+
     /**
      * Matches phone-app ButtonViewHolder formatting (`_` -> ` `).
      */
@@ -47,7 +50,11 @@ data class ControlItem(
                 return p.asString.replace('_', ' ').trim().takeIf { it.isNotEmpty() }
             }
             if (p.isBoolean) {
-                return if (p.asBoolean) "ON" else "OFF"
+                return if (isLock) {
+                    if (p.asBoolean) "LOCKED" else "UNLOCKED"
+                } else {
+                    if (p.asBoolean) "ON" else "OFF"
+                }
             }
             if (p.isNumber) {
                 return p.asString

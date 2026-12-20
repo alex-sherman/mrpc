@@ -22,10 +22,16 @@ public class ButtonViewHolder extends ControlListAdapter.ControlViewHolder {
     public void bindItem(final ControlItem item) {
         super.bindItem(item);
         if(item.argument != null) {
-            String argString = item.argument.getAsString();
-            if(argString != null) {
-                argString = argString.replace('_', ' ');
-                group_button.setText(argString);
+            if (item.path != null && item.path.endsWith(".lock")
+                    && item.argument.isJsonPrimitive()
+                    && item.argument.getAsJsonPrimitive().isBoolean()) {
+                group_button.setText(item.argument.getAsBoolean() ? "Locked" : "Unlocked");
+            } else {
+                String argString = item.argument.getAsString();
+                if(argString != null) {
+                    argString = argString.replace('_', ' ');
+                    group_button.setText(argString);
+                }
             }
         }
         group_button.setOnClickListener(new View.OnClickListener() {

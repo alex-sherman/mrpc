@@ -76,6 +76,7 @@ public class EToggleButton extends EButton {
             borderPaint.setStrokeWidth(1.5f * density);
             accentBarPaint.setColor(brightGreenColor);
             textPaint.setColor(Color.WHITE);
+            subtitlePaint.setColor(brightGreenColor);
         } else {
             inactivePaint.setColor(isPressed() ? pressedFillColor : inactiveFillColor);
             paint = inactivePaint;
@@ -83,6 +84,7 @@ public class EToggleButton extends EButton {
             borderPaint.setStrokeWidth(1f * density);
             accentBarPaint.setColor(defaultAccentColor);
             textPaint.setColor(defaultTextColor);
+            subtitlePaint.setColor(mutedTextColor);
         }
     }
 

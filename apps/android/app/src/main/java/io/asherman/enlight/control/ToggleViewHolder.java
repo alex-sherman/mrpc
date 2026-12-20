@@ -27,17 +27,31 @@ public class ToggleViewHolder extends ControlListAdapter.ControlViewHolder {
         group_toggle = (EToggleButton)v.findViewById(R.id.group_toggle);
     }
 
+    private static boolean isLockPath(String path) {
+        return path != null && path.endsWith(".lock");
+    }
+
+    private void updateSubtitle(boolean checked) {
+        if (item != null && isLockPath(item.path)) {
+            group_toggle.setSubtitle(checked ? "Locked" : "Unlocked");
+        } else {
+            group_toggle.setSubtitle(null);
+        }
+    }
+
     @Override
     protected void bindItem(final ControlItem item) {
         super.bindItem(item);
         attachListener();
         group_toggle.setText(item.name);
+        updateSubtitle(group_toggle.isChecked());
     }
 
     private void attachListener() {
         group_toggle.setOnCheckedChangeListener(new EToggleButton.CheckChangeListener() {
             @Override
             public void onCheckedChanged(EToggleButton buttonView, boolean isChecked) {
+                updateSubtitle(isChecked);
                 MRPCActivity.mrpc(item.path, isChecked);
                 ControlStateStore.recordWrite(itemView.getContext(), item.path, new JsonPrimitive(isChecked));
             }
@@ -74,6 +88,7 @@ public class ToggleViewHolder extends ControlListAdapter.ControlViewHolder {
     private void setControlItemValue(boolean value) {
         group_toggle.setOnCheckedChangeListener(null);
         group_toggle.setChecked(value);
+        updateSubtitle(value);
         attachListener();
     }
 }
