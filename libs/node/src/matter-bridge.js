@@ -52,12 +52,16 @@ export class MatterBridge {
     fs.writeFileSync(this.configPath, `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
   }
 
+  get peers() {
+    return this.server.peers ?? this.server.nodes;
+  }
+
   start() {
-    const nodes = this.server.nodes;
-    for (const node of nodes) {
+    const peers = this.peers;
+    for (const node of peers) {
       this.watchNode(node);
     }
-    nodes.added.on((node) => this.watchNode(node));
+    peers.added.on((node) => this.watchNode(node));
   }
 
   watchNode(node) {
@@ -217,7 +221,7 @@ export class MatterBridge {
         timeout,
       };
     }
-    const node = await this.server.nodes.commission(commissionOpts);
+    const node = await this.peers.commission(commissionOpts);
     this.watchNode(node);
     const synced = this.syncNode(node, alias ? alias.trim() : null);
     if (pin && synced.length > 0) {
@@ -245,7 +249,7 @@ export class MatterBridge {
     entry.aliases = list;
     this.saveConfig();
     const nodeId = key.split(":")[0];
-    const node = this.server.nodes.get(nodeId);
+    const node = this.peers.get(nodeId);
     if (node) {
       this.syncNode(node);
     }
@@ -253,7 +257,7 @@ export class MatterBridge {
   }
 
   async unpair(nodeId) {
-    const node = this.server.nodes.get(nodeId);
+    const node = this.peers.get(nodeId);
     if (!node) {
       throw new Error(`Unknown Matter node: ${nodeId}`);
     }
@@ -275,7 +279,7 @@ export class MatterBridge {
 
   listDevices() {
     const result = [];
-    for (const node of this.server.nodes) {
+    for (const node of this.peers) {
       if (!node.lifecycle?.isReady) {
         continue;
       }

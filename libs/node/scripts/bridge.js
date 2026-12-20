@@ -6,7 +6,7 @@
  */
 
 import path from "node:path";
-import { Endpoint, Environment, Logger, ServerNode, StorageService, VendorId } from "@matter/main";
+import { Endpoint, Environment, Logger, ServerNode, VendorId } from "@matter/main";
 import { BridgedDeviceBasicInformationServer } from "@matter/main/behaviors/bridged-device-basic-information";
 import { OnOffLightDevice } from "@matter/main/devices/on-off-light";
 import { DoorLockDevice } from "@matter/main/devices/door-lock";
@@ -34,8 +34,7 @@ const uniqueId = "1763334410562";
 const argv = process.argv.slice(2);
 const storagePath = parseStoragePath(argv);
 
-const storageService = Environment.default.get(StorageService);
-storageService.location = storagePath;
+Environment.default.vars.set("storage.path", storagePath);
 Logger.level = "INFO";
 
 const server = await ServerNode.create({
