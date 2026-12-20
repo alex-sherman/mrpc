@@ -5,6 +5,7 @@ import { DoorLockClient } from "@matter/main/behaviors/door-lock";
 import { LevelControlClient } from "@matter/main/behaviors/level-control";
 import { OnOffClient } from "@matter/main/behaviors/on-off";
 import { DoorLock } from "@matter/main/clusters";
+import { ManualPairingCodeCodec } from "@matter/main/types";
 
 function collectEndpoints(root, out = []) {
   for (const part of root.parts) {
@@ -64,10 +65,16 @@ export class MatterBridge {
       return;
     }
     this.watchedNodes.add(node.id);
-    this.syncNode(node);
-    node.parts.added.on(() => this.syncNode(node));
-    node.lifecycle?.ready?.on?.(() => this.syncNode(node));
-    node.events?.commissioning?.peerAddress$Changed?.on?.(() => this.syncNode(node));
+    const attach = () => {
+      this.syncNode(node);
+      node.parts.added.on(() => this.syncNode(node));
+      node.events?.commissioning?.peerAddress$Changed?.on?.(() => this.syncNode(node));
+    };
+    if (node.lifecycle?.isReady) {
+      attach();
+    } else {
+      node.lifecycle?.ready?.on?.(attach);
+    }
   }
 
   buildServices(endpoint, entry) {
@@ -131,6 +138,9 @@ export class MatterBridge {
   }
 
   syncNode(node, preferredAlias = null) {
+    if (!node.lifecycle?.isReady) {
+      return [];
+    }
     // Only expose commissioned peer nodes.
     const peerAddress = node.state?.commissioning?.peerAddress;
     if (!peerAddress) {
@@ -195,10 +205,19 @@ export class MatterBridge {
       throw new Error("Missing pairingCode");
     }
     const cleanCode = pairingCode.trim();
-    const node = await this.server.nodes.commission({
-      pairingCode: cleanCode,
-      timeoutSeconds,
-    });
+    const timeout = timeoutSeconds * 1000;
+    let commissionOpts;
+    if (/^MT:/i.test(cleanCode)) {
+      commissionOpts = { pairingCode: cleanCode, timeout };
+    } else {
+      const decoded = ManualPairingCodeCodec.decode(cleanCode);
+      commissionOpts = {
+        shortDiscriminator: decoded.shortDiscriminator,
+        passcode: decoded.passcode,
+        timeout,
+      };
+    }
+    const node = await this.server.nodes.commission(commissionOpts);
     this.watchNode(node);
     const synced = this.syncNode(node, alias ? alias.trim() : null);
     if (pin && synced.length > 0) {
@@ -257,6 +276,9 @@ export class MatterBridge {
   listDevices() {
     const result = [];
     for (const node of this.server.nodes) {
+      if (!node.lifecycle?.isReady) {
+        continue;
+      }
       const peerAddress = node.state?.commissioning?.peerAddress;
       if (!peerAddress) {
         continue;
