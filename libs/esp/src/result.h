@@ -11,7 +11,7 @@ namespace MRPC {
         static constexpr uint8_t MAX_PENDING_IPS = 4;
 
         Result() { timestamp = millis(); }
-        long timestamp = 0;
+        unsigned long timestamp = 0;
         bool stale() { return (millis() - timestamp) > 3000; }
         void resolve(Json::Value, bool success, IPAddress from = IPAddress(0, 0, 0, 0));
         void when(Callback callback, Json::Value data = Json::Value());

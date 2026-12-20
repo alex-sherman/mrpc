@@ -19,31 +19,54 @@ namespace MRPC {
 
 struct PathCacheEntry {
     static constexpr uint8_t MAX_IPS = 4;
-    uint32_t ips[MAX_IPS] = {0};
+    static constexpr uint8_t EVICT_MISS_THRESHOLD = 3;
+
+    struct Slot {
+        uint32_t ip = 0;
+        unsigned long last_seen = 0;
+        uint8_t misses = 0;
+    };
+
+    Slot slots[MAX_IPS];
     uint8_t count = 0;
 
-    void add(IPAddress ip) {
+    void touch(IPAddress ip, unsigned long now) {
         uint32_t raw = (uint32_t)ip;
         if (raw == 0 || raw == 0xFFFFFFFF) return;
         for (uint8_t i = 0; i < count; i++) {
-            if (ips[i] == raw) return;
+            if (slots[i].ip == raw) {
+                slots[i].last_seen = now;
+                slots[i].misses = 0;
+                return;
+            }
         }
+        Slot s{raw, now, 0};
         if (count < MAX_IPS) {
-            ips[count++] = raw;
+            slots[count++] = s;
         } else {
-            memmove(&ips[0], &ips[1], sizeof(uint32_t) * (MAX_IPS - 1));
-            ips[MAX_IPS - 1] = raw;
+            uint8_t victim = 0;
+            for (uint8_t i = 1; i < MAX_IPS; i++) {
+                if ((long)(slots[i].last_seen - slots[victim].last_seen) < 0) {
+                    victim = i;
+                }
+            }
+            slots[victim] = s;
         }
     }
 
-    void remove(uint32_t raw) {
+    void record_miss(uint32_t raw, unsigned long req_timestamp) {
         for (uint8_t i = 0; i < count; i++) {
-            if (ips[i] == raw) {
-                for (uint8_t j = i; j + 1 < count; j++) {
-                    ips[j] = ips[j + 1];
+            if (slots[i].ip == raw) {
+                if ((long)(slots[i].last_seen - req_timestamp) >= 0) {
+                    return;
                 }
-                count--;
-                break;
+                if (++slots[i].misses >= EVICT_MISS_THRESHOLD) {
+                    for (uint8_t j = i; j + 1 < count; j++) {
+                        slots[j] = slots[j + 1];
+                    }
+                    count--;
+                }
+                return;
             }
         }
     }
@@ -148,7 +171,7 @@ Json::Value info_service(Json::Value &value, bool &success) {
         if(!kvp.valid) continue;
         Json::Array &ips = *new Json::Array();
         for(uint8_t i = 0; i < kvp.value.count; i++) {
-            ips.append(IPAddress(kvp.value.ips[i]).toString());
+            ips.append(IPAddress(kvp.value.slots[i].ip).toString());
         }
         cache[kvp.key] = ips;
     }
@@ -270,7 +293,7 @@ void MRPC::poll() {
                 PathCacheEntry *entry = path_cache.get(res->path);
                 if (entry) {
                     for (uint8_t i = 0; i < res->pending_count; i++) {
-                        entry->remove(res->pending_ips[i]);
+                        entry->record_miss(res->pending_ips[i], res->timestamp);
                     }
                 }
             }
@@ -279,12 +302,12 @@ void MRPC::poll() {
             res->data.free_parsed();
             delete res;
             kvp.value = nullptr;
-        } else if (!res->completed && res->retries_left > 0 && res->packet_buf && (now - res->last_sent >= 150)) {
+        } else if (!res->completed && res->retries_left > 0 && res->packet_buf && (now - res->last_sent >= 250)) {
             for (uint8_t i = 0; i < res->pending_count; i++) {
                 struct UDPEndpoint ep{IPAddress(res->pending_ips[i]), transport->remote_port};
                 transport->senddst_raw(res->packet_buf, res->packet_len, &ep);
             }
-            if (res->pending_broadcast) {
+            if (res->pending_count == 0 && res->pending_broadcast) {
                 transport->send_raw(res->packet_buf, res->packet_len);
             }
             res->retries_left--;
@@ -385,34 +408,64 @@ Json::Value doRPC(Path path, Json::Value value, bool &success) {
 void MRPC::on_recv(Json::Object &msg, UDPEndpoint from) {
     struct UDPEndpoint dst;
     dst = {from.ip, 50123};
-    if(Message::is_request(msg) && (!msg["id"].isInt() || !responded[msg["src"].asString()].already_responded(msg["id"].asInt()))) {
-        if(msg["id"].isInt()) {
-            responded[msg["src"].asString()].add_response(msg["id"].asInt());
+    if (Message::is_request(msg)) {
+        const char *src = msg["src"].asString();
+        bool has_id = msg["id"].isInt();
+        int req_id = has_id ? msg["id"].asInt() : 0;
+        if (has_id && responded[src].already_responded(req_id)) {
+            size_t cached_len = 0;
+            const char *cached = responded[src].cached_reply(req_id, cached_len);
+            if (cached && cached_len > 0) {
+                transport->senddst_raw(cached, cached_len, &dst);
+            }
+            return;
         }
         Path path = Path(msg["dst"].asString());
         bool success = true;
         Json::Value response_value = doRPC(path, msg["value"], success);
-        if(!response_value.isInvalid()) {
+        if (!response_value.isInvalid()) {
             Json::Object &response =
-                msg["id"].isInt() ?
-                    Message::Create(msg["id"].asInt(), guid().chars, msg["src"].asString()) :
-                    Message::Create(guid().chars, msg["src"].asString());
-            if(success) {
+                has_id ?
+                    Message::Create(req_id, guid().chars, src) :
+                    Message::Create(guid().chars, src);
+            if (success) {
                 response["result"] = response_value;
-            }
-            else {
+            } else {
                 response["error"] = response_value;
             }
-            transport->senddst(response, &dst);
+            int measured = Json::measure(response);
+            bool sent_raw = false;
+            if (measured > 0) {
+                size_t len = (size_t)measured;
+                char *buf = (char*)malloc(len + 1);
+                if (buf) {
+                    int written = Json::dump(response, buf, len + 1);
+                    if (written > 0) {
+                        transport->senddst_raw(buf, (size_t)written, &dst);
+                        if (has_id) {
+                            responded[src].add_response(req_id, buf, (size_t)written);
+                        }
+                        sent_raw = true;
+                    }
+                    free(buf);
+                }
+            }
+            if (!sent_raw) {
+                if (has_id) {
+                    responded[src].add_response(req_id);
+                }
+                transport->senddst(response, &dst);
+            }
             delete &response;
+        } else if (has_id) {
+            responded[src].add_response(req_id);
         }
-    }
-    else if(Message::is_response(msg) && strcmp(msg["dst"].asString(), guid().chars) == 0) {
-        if(results.has(msg["id"].asInt())) {
+    } else if (Message::is_response(msg) && strcmp(msg["dst"].asString(), guid().chars) == 0) {
+        if (results.has(msg["id"].asInt())) {
             Result *result = results[msg["id"].asInt()];
             if (result) {
                 if (result->path[0] != 0 && result->path[0] != '*') {
-                    path_cache[result->path].add(from.ip);
+                    path_cache[result->path].touch(from.ip, millis());
                 }
                 bool failure = msg["result"].type == JSON_INVALID;
                 result->resolve(failure ? msg["error"] : msg["result"], !failure, from.ip);
@@ -452,7 +505,7 @@ Result *MRPC::rpc(const char* path, Json::Value value) {
                 PathCacheEntry *cached = (res->path[0] != 0 && res->path[0] != '*') ? path_cache.get(res->path) : nullptr;
                 if (cached) {
                     for (uint8_t i = 0; i < cached->count; i++) {
-                        IPAddress ip(cached->ips[i]);
+                        IPAddress ip(cached->slots[i].ip);
                         res->add_pending_ip(ip);
                         struct UDPEndpoint ep{ip, transport->remote_port};
                         transport->senddst_raw(buf, (size_t)written, &ep);
@@ -462,7 +515,7 @@ Result *MRPC::rpc(const char* path, Json::Value value) {
                 transport->send_raw(buf, (size_t)written);
                 res->packet_buf = buf;
                 res->packet_len = (size_t)written;
-                res->retries_left = 3;
+                res->retries_left = 4;
                 res->last_sent = millis();
             } else {
                 free(buf);

@@ -46,24 +46,48 @@ namespace MRPC {
 
     class RequestCache {
     private:
-        static const int N = 10;
+        static constexpr int N = 4;
+        static constexpr size_t MAX_REPLY_LEN = 192;
+        struct Entry {
+            int id = 0;
+            size_t reply_len = 0;
+            char reply[MAX_REPLY_LEN] = {0};
+        };
         int offset = 0;
-        int recv_ids[N] = {0};
+        Entry entries[N];
     public:
         unsigned long recv_millis = 0;
-        bool already_responded(int id) {
-            for(int i = 0; i < N; i++) {
-                if(recv_ids[i] == id)
-                    return true;
+        bool already_responded(int id) const {
+            for (int i = 0; i < N; i++) {
+                if (entries[i].id == id) return true;
             }
             return false;
         }
-        void add_response(int id) {
-            recv_ids[offset] = id;
-            offset++; offset %= N;
+        const char *cached_reply(int id, size_t &out_len) const {
+            for (int i = 0; i < N; i++) {
+                if (entries[i].id == id) {
+                    if (entries[i].reply_len > 0) {
+                        out_len = entries[i].reply_len;
+                        return entries[i].reply;
+                    }
+                    return nullptr;
+                }
+            }
+            return nullptr;
+        }
+        void add_response(int id, const char *reply_buf = nullptr, size_t reply_len = 0) {
+            Entry &e = entries[offset];
+            e.id = id;
+            if (reply_buf && reply_len > 0 && reply_len <= MAX_REPLY_LEN) {
+                memcpy(e.reply, reply_buf, reply_len);
+                e.reply_len = reply_len;
+            } else {
+                e.reply_len = 0;
+            }
+            offset = (offset + 1) % N;
             recv_millis = millis();
         }
-        bool stale() {
+        bool stale() const {
             return millis() - recv_millis > 2000;
         }
     };
