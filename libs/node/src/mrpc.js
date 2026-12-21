@@ -2,6 +2,8 @@ import crypto from "crypto";
 import { createSocket } from "node:dgram";
 
 const DEDUP_TTL_MS = 3000;
+const EVICT_MISS_THRESHOLD = 10;
+const EVICT_MIN_AGE_MS = 10 * 60 * 1000;
 
 export default class MRPC {
   constructor() {
@@ -98,7 +100,7 @@ export default class MRPC {
         if (!(rpc.dst in this.pathCache)) {
           this.pathCache[rpc.dst] = new Map();
         }
-        this.pathCache[rpc.dst].set(src, rinfo.address);
+        this.pathCache[rpc.dst].set(src, { ip: rinfo.address, lastSeen: Date.now(), misses: 0 });
 
         rpc.gotAny = true;
         rpc.remaining.delete(src);
@@ -177,8 +179,14 @@ export default class MRPC {
     }
 
     const rpcId = (this.rpcId += 1);
+    const callStartedAt = Date.now();
     const payload = JSON.stringify({ src: this.id, id: rpcId, dst, value });
-    const remaining = new Map(this.pathCache[dst]);
+    const remaining = new Map();
+    if (this.pathCache[dst]) {
+      for (const [src, entry] of this.pathCache[dst].entries()) {
+        remaining.set(src, entry.ip);
+      }
+    }
     const responses = new Map();
     const respondedSrcs = new Set();
     const rpc = { dst, remaining, responses, respondedSrcs, onResponse, gotAny: false };
@@ -231,8 +239,16 @@ export default class MRPC {
         if (!(rpcId in this.pending)) return;
         const cached = this.pathCache[dst];
         if (cached) {
+          const now = Date.now();
           for (const staleSrc of remaining.keys()) {
-            cached.delete(staleSrc);
+            const entry = cached.get(staleSrc);
+            if (!entry || entry.lastSeen >= callStartedAt) {
+              continue;
+            }
+            entry.misses += 1;
+            if (entry.misses >= EVICT_MISS_THRESHOLD && now - entry.lastSeen >= EVICT_MIN_AGE_MS) {
+              cached.delete(staleSrc);
+            }
           }
         }
         if (rpc.resolve) {

@@ -19,7 +19,8 @@ namespace MRPC {
 
 struct PathCacheEntry {
     static constexpr uint8_t MAX_IPS = 4;
-    static constexpr uint8_t EVICT_MISS_THRESHOLD = 3;
+    static constexpr uint8_t EVICT_MISS_THRESHOLD = 10;
+    static constexpr unsigned long EVICT_MIN_AGE_MS = 10UL * 60UL * 1000UL;
 
     struct Slot {
         uint32_t ip = 0;
@@ -54,13 +55,16 @@ struct PathCacheEntry {
         }
     }
 
-    void record_miss(uint32_t raw, unsigned long req_timestamp) {
+    void record_miss(uint32_t raw, unsigned long req_timestamp, unsigned long now) {
         for (uint8_t i = 0; i < count; i++) {
             if (slots[i].ip == raw) {
                 if ((long)(slots[i].last_seen - req_timestamp) >= 0) {
                     return;
                 }
-                if (++slots[i].misses >= EVICT_MISS_THRESHOLD) {
+                if (slots[i].misses < 255) {
+                    slots[i].misses++;
+                }
+                if (slots[i].misses >= EVICT_MISS_THRESHOLD && (now - slots[i].last_seen) >= EVICT_MIN_AGE_MS) {
                     for (uint8_t j = i; j + 1 < count; j++) {
                         slots[j] = slots[j + 1];
                     }
@@ -293,7 +297,7 @@ void MRPC::poll() {
                 PathCacheEntry *entry = path_cache.get(res->path);
                 if (entry) {
                     for (uint8_t i = 0; i < res->pending_count; i++) {
-                        entry->record_miss(res->pending_ips[i], res->timestamp);
+                        entry->record_miss(res->pending_ips[i], res->timestamp, now);
                     }
                 }
             }

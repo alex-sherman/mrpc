@@ -15,45 +15,62 @@ import java.util.Set;
  */
 
 public class PathCacheEntry {
-    private static final long TIMEOUT = 1000;
+    private static final long MISS_TIMEOUT_MS = 1000L;
+    private static final int EVICT_MISS_THRESHOLD = 10;
+    private static final long EVICT_MIN_AGE_MS = 10L * 60L * 1000L;
 
     public static class UUIDEntry {
-        private transient Long lastReceived;
+        private transient long lastSeen;
+        private transient long pendingSince;
+        private transient int misses;
         String uuid;
         InetAddress address;
+
         UUIDEntry() { this(null, 0L, null); }
-        UUIDEntry(String uuid, Long lastReceived, InetAddress address) {
+        UUIDEntry(String uuid, long lastSeen, InetAddress address) {
             this.uuid = uuid;
-            this.lastReceived = lastReceived;
+            this.lastSeen = lastSeen;
+            this.pendingSince = 0L;
+            this.misses = 0;
             this.address = address;
         }
-        boolean isStale(Long sendTime) {
-            return lastReceived != 0 && sendTime - lastReceived >= TIMEOUT;
-        }
     }
+
     private HashMap<String, UUIDEntry> entries = new HashMap<>();
+
     PathCacheEntry() { }
+
     PathCacheEntry(List<UUIDEntry> entries) {
+        long now = System.currentTimeMillis();
         for (UUIDEntry entry : entries) {
-            this.entries.put(entry.uuid, entry);
+            if (entry != null && entry.uuid != null) {
+                entry.lastSeen = now;
+                entry.pendingSince = 0L;
+                entry.misses = 0;
+                this.entries.put(entry.uuid, entry);
+            }
         }
     }
+
     synchronized Collection<UUIDEntry> onSend() {
-        Long sendTime = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
         Iterator<Map.Entry<String, UUIDEntry>> iter = entries.entrySet().iterator();
         while (iter.hasNext()) {
-            Map.Entry<String, UUIDEntry> entry = iter.next();
-            //A value of 0 denotes a response was previously received in time
-            //TODO: If new messages are being sent to an entry at a rate faster than TIMEOUT it will never be removed from the cache
-            if(!entry.getValue().isStale(sendTime))
-                entry.getValue().lastReceived = sendTime;
-            else
-                iter.remove();
+            UUIDEntry entry = iter.next().getValue();
+            if (entry.pendingSince != 0L && (now - entry.pendingSince) >= MISS_TIMEOUT_MS) {
+                entry.misses++;
+                if (entry.misses >= EVICT_MISS_THRESHOLD && (now - entry.lastSeen) >= EVICT_MIN_AGE_MS) {
+                    iter.remove();
+                    continue;
+                }
+            }
+            entry.pendingSince = now;
         }
         return getUUIDs();
     }
+
     synchronized void onRecv(String uuid, InetAddress source) {
-        entries.put(uuid, new UUIDEntry(uuid, 0L, source));
+        entries.put(uuid, new UUIDEntry(uuid, System.currentTimeMillis(), source));
     }
     public List<InetAddress> getAddresses() {
         ArrayList<InetAddress> output = new ArrayList<>();
