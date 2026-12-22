@@ -132,14 +132,14 @@ public class EnlightWearListenerService extends WearableListenerService {
     }
 
     private void handleRefreshPing() {
-        WearSyncManager.syncControls(this);
+        WearSyncManager.syncControls(this, true);
         ControlStateStore.pushSnapshotNow(this);
 
         AndroidMRPC mrpc = retainMrpc();
         if (mrpc == null) {
             return;
         }
-        ControlStateStore.refreshAll(this, mrpc);
+        ControlStateStore.refreshAll(this, mrpc, true);
         releaseMrpc();
     }
 

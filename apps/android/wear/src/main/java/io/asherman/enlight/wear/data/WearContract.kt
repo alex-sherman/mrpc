@@ -14,7 +14,6 @@ object WearConstants {
     const val KEY_CONTROLS_JSON = "controls"
     const val KEY_STATES_JSON = "states"
     const val KEY_STATE_VERSION = "version"
-    const val KEY_UPDATED_AT = "updatedAt"
 
     const val CAPABILITY_PHONE = "enlight_phone"
 }

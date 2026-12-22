@@ -25,21 +25,30 @@ public final class WearSyncManager {
     private WearSyncManager() { }
 
     public static String syncControls(Context context) {
+        return syncControls(context, false);
+    }
+
+    public static String syncControls(Context context, boolean urgent) {
         if (context == null) return "[]";
         List<ControlItem> controls = ControlSwitchDAO.getControls(context);
         String json = EnlightApp.Gson().toJson(controls);
-        syncControls(context, json);
+        syncControls(context, json, urgent);
         return json;
     }
 
     public static void syncControls(Context context, String controlsJson) {
+        syncControls(context, controlsJson, false);
+    }
+
+    public static void syncControls(Context context, String controlsJson, boolean urgent) {
         if (context == null || controlsJson == null) return;
         Context appContext = context.getApplicationContext();
 
         PutDataMapRequest putDataMapReq = PutDataMapRequest.create(WearConstants.PATH_CONTROLS);
         putDataMapReq.getDataMap().putString(WearConstants.KEY_CONTROLS_JSON, controlsJson);
-        putDataMapReq.getDataMap().putLong(WearConstants.KEY_UPDATED_AT, System.currentTimeMillis());
-        putDataMapReq.setUrgent();
+        if (urgent) {
+            putDataMapReq.setUrgent();
+        }
 
         PutDataRequest putDataReq = putDataMapReq.asPutDataRequest();
         Wearable.getDataClient(appContext)
@@ -49,6 +58,10 @@ public final class WearSyncManager {
     }
 
     public static void syncStates(Context context, Map<String, JsonElement> states, long version) {
+        syncStates(context, states, version, false);
+    }
+
+    public static void syncStates(Context context, Map<String, JsonElement> states, long version, boolean urgent) {
         if (context == null || states == null) return;
         Context appContext = context.getApplicationContext();
         String json = EnlightApp.Gson().toJson(states);
@@ -56,8 +69,9 @@ public final class WearSyncManager {
         PutDataMapRequest putDataMapReq = PutDataMapRequest.create(WearConstants.PATH_STATES);
         putDataMapReq.getDataMap().putString(WearConstants.KEY_STATES_JSON, json);
         putDataMapReq.getDataMap().putLong(WearConstants.KEY_STATE_VERSION, version);
-        putDataMapReq.getDataMap().putLong(WearConstants.KEY_UPDATED_AT, System.currentTimeMillis());
-        putDataMapReq.setUrgent();
+        if (urgent) {
+            putDataMapReq.setUrgent();
+        }
 
         PutDataRequest putDataReq = putDataMapReq.asPutDataRequest();
         Wearable.getDataClient(appContext)

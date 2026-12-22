@@ -71,7 +71,7 @@ public final class ControlStateStore {
             LAST_WRITE_VERSION.put(path, version);
             snapshot = new LinkedHashMap<>(STATES);
         }
-        notifyConsumers(context, snapshot, version);
+        notifyConsumers(context, snapshot, version, false);
         return version;
     }
 
@@ -85,7 +85,7 @@ public final class ControlStateStore {
             JsonElement incoming,
             boolean mergeBooleanOr
     ) {
-        return recordQueryResult(context, path, incoming, mergeBooleanOr, Long.MAX_VALUE);
+        return recordQueryResult(context, path, incoming, mergeBooleanOr, Long.MAX_VALUE, false);
     }
 
     public static JsonElement recordQueryResult(
@@ -94,6 +94,17 @@ public final class ControlStateStore {
             JsonElement incoming,
             boolean mergeBooleanOr,
             long queryStartVersion
+    ) {
+        return recordQueryResult(context, path, incoming, mergeBooleanOr, queryStartVersion, false);
+    }
+
+    public static JsonElement recordQueryResult(
+            Context context,
+            String path,
+            JsonElement incoming,
+            boolean mergeBooleanOr,
+            long queryStartVersion,
+            boolean urgentWearSync
     ) {
         if (context == null || TextUtils.isEmpty(path) || incoming == null || incoming.isJsonNull()) {
             return getState(path);
@@ -112,12 +123,15 @@ public final class ControlStateStore {
             } else {
                 merged = incoming;
             }
+            if (merged.equals(existing)) {
+                return merged;
+            }
             STATES.put(path, merged);
             updateCachedControlItems(context, path, merged);
             version = bumpVersionLocked();
             snapshot = new LinkedHashMap<>(STATES);
         }
-        notifyConsumers(context, snapshot, version);
+        notifyConsumers(context, snapshot, version, urgentWearSync);
         return merged;
     }
 
@@ -126,6 +140,10 @@ public final class ControlStateStore {
      * saved layout. Subsequent toggle responses in the same wave are ORed together.
      */
     public static void refreshAll(Context context, AndroidMRPC mrpc) {
+        refreshAll(context, mrpc, false);
+    }
+
+    public static void refreshAll(Context context, AndroidMRPC mrpc, boolean urgentWearSync) {
         if (context == null || mrpc == null) return;
         final Context appContext = context.getApplicationContext();
         List<ControlItem> controls = ControlSwitchDAO.getControls(appContext);
@@ -153,7 +171,7 @@ public final class ControlStateStore {
                     if (value == null || value.isJsonNull()) return;
                     boolean mergeOr = isToggle && receivedFirst[0];
                     receivedFirst[0] = true;
-                    recordQueryResult(appContext, path, value, mergeOr, queryStartVersion);
+                    recordQueryResult(appContext, path, value, mergeOr, queryStartVersion, urgentWearSync);
                 }
             }, true);
         }
@@ -168,7 +186,7 @@ public final class ControlStateStore {
             snapshot = new LinkedHashMap<>(STATES);
             version = stateVersion;
         }
-        WearSyncManager.syncStates(context, snapshot, version);
+        WearSyncManager.syncStates(context, snapshot, version, true);
     }
 
     private static void updateCachedControlItems(Context context, String path, JsonElement value) {
@@ -180,9 +198,14 @@ public final class ControlStateStore {
         }
     }
 
-    private static void notifyConsumers(Context context, Map<String, JsonElement> snapshot, long version) {
+    private static void notifyConsumers(
+            Context context,
+            Map<String, JsonElement> snapshot,
+            long version,
+            boolean urgentWearSync
+    ) {
         MainActivity.notifyDataSetChanged();
-        WearSyncManager.syncStates(context, snapshot, version);
+        WearSyncManager.syncStates(context, snapshot, version, urgentWearSync);
     }
 
     private static boolean isBoolean(JsonElement element) {
