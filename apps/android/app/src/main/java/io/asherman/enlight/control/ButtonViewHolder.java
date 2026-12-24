@@ -1,45 +1,41 @@
 package io.asherman.enlight.control;
 
 import android.view.View;
-import android.widget.Button;
 
 import net.vector57.android.mrpc.MRPCActivity;
+
+import java.util.Locale;
+
 import io.asherman.enlight.R;
 import io.asherman.enlight.control.drawable.EButton;
 
-/**
- * Created by Alex Sherman on 1/26/2017.
- */
-
-
 public class ButtonViewHolder extends ControlListAdapter.ControlViewHolder {
     public EButton group_button;
+
     public ButtonViewHolder(View v) {
         super(v);
-        group_button = (EButton)v.findViewById(R.id.group_toggle);
+        group_button = (EButton) v.findViewById(R.id.group_toggle);
     }
-    @Override
-    public void bindItem(final ControlItem item) {
-        super.bindItem(item);
-        if(item.argument != null) {
-            if (item.path != null && item.path.endsWith(".lock")
-                    && item.argument.isJsonPrimitive()
-                    && item.argument.getAsJsonPrimitive().isBoolean()) {
-                group_button.setText(item.argument.getAsBoolean() ? "Locked" : "Unlocked");
-            } else {
-                String argString = item.argument.getAsString();
-                if(argString != null) {
-                    argString = argString.replace('_', ' ');
-                    group_button.setText(argString);
+
+    private static String formatMethodLabel(String path) {
+        if (path != null) {
+            int dot = path.lastIndexOf('.');
+            if (dot >= 0 && dot + 1 < path.length()) {
+                String method = path.substring(dot + 1).replace('_', ' ').trim();
+                if (!method.isEmpty()) {
+                    return method.substring(0, 1).toUpperCase(Locale.US) + method.substring(1);
                 }
             }
         }
-        group_button.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                MRPCActivity.mrpc(item.path, item.argument);
-            }
-        });
+        return "Action";
+    }
+
+    @Override
+    public void bindItem(final ControlItem item) {
+        super.bindItem(item);
+        group_button.setText(item.name);
+        group_button.setSubtitle(formatMethodLabel(item.path));
+        group_button.setOnClickListener(view -> MRPCActivity.mrpc(item.path, item.argument));
     }
 
     @Override

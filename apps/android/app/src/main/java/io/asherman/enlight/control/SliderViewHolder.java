@@ -1,44 +1,55 @@
 package io.asherman.enlight.control;
 
 import android.view.View;
-import android.widget.SeekBar;
+import android.widget.TextView;
 
-import net.vector57.android.mrpc.AndroidMRPC;
-import net.vector57.android.mrpc.MRPCActivity;
-import io.asherman.enlight.R;
+import androidx.core.content.ContextCompat;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
-import net.vector57.mrpc.MRPC;
+import net.vector57.android.mrpc.AndroidMRPC;
+import net.vector57.android.mrpc.MRPCActivity;
 
-/**
- * Created by Alex Sherman on 1/26/2017.
- */
-
+import io.asherman.enlight.R;
+import io.asherman.enlight.control.drawable.DimmerSeekBar;
 
 public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
-    public SeekBar group_seek;
+    public DimmerSeekBar group_seek;
+    private final TextView valueLabel;
+    private final int warmColor;
+    private final int offColor;
+
     public SliderViewHolder(View v) {
         super(v);
-        group_seek = (SeekBar)v.findViewById(R.id.group_seek);
+        group_seek = (DimmerSeekBar) v.findViewById(R.id.group_seek);
+        valueLabel = (TextView) v.findViewById(R.id.group_value);
+        warmColor = ContextCompat.getColor(v.getContext(), R.color.filament_warm);
+        offColor = ContextCompat.getColor(v.getContext(), R.color.text_state_off);
         group_seek.setMax(100);
     }
 
+    private void updateValueLabel(int progress) {
+        if (valueLabel == null) {
+            return;
+        }
+        valueLabel.setText(progress + "%");
+        valueLabel.setTextColor(progress > 0 ? warmColor : offColor);
+    }
+
     private void attachListener() {
-        group_seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        group_seek.setOnProgressChangeListener(new DimmerSeekBar.OnProgressChangeListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int i, boolean b) {
-                MRPCActivity.mrpc(item.path, i / 100.0f, null, false);
+            public void onProgressChanged(DimmerSeekBar seekBar, int progress, boolean fromUser) {
+                updateValueLabel(progress);
+                if (fromUser) {
+                    MRPCActivity.mrpc(item.path, progress / 100.0f, null, false);
+                }
             }
 
             @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                float value = seekBar.getProgress() / 100.0f;
+            public void onStopTrackingTouch(DimmerSeekBar seekBar, int progress) {
+                float value = progress / 100.0f;
                 AndroidMRPC mrpc = MRPCActivity.mrpc();
                 if (mrpc != null) {
                     mrpc.RPC(item.path, value, null, true);
@@ -53,10 +64,11 @@ public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
         super.setControlItemValue(value);
         int progress = 0;
         if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
-            progress = (int) (value.getAsFloat() * 100);
+            progress = Math.round(Math.max(0f, Math.min(1f, value.getAsFloat())) * 100f);
         }
-        group_seek.setOnSeekBarChangeListener(null);
+        group_seek.setOnProgressChangeListener(null);
         group_seek.setProgress(progress);
+        updateValueLabel(progress);
         attachListener();
     }
 

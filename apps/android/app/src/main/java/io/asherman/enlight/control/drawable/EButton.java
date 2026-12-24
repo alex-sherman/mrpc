@@ -1,16 +1,18 @@
 package io.asherman.enlight.control.drawable;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.content.res.Resources;
-import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 import androidx.core.content.ContextCompat;
 
@@ -19,32 +21,32 @@ import io.asherman.enlight.R;
 import java.util.ArrayList;
 
 /**
- * Created by Alex Sherman on 2/25/2017.
+ * Sculpted Filament cardless crossgrid cell (base for momentary buttons and toggles).
  */
-
 public class EButton extends View {
-    protected RectF bounds;
     protected float density;
-    protected float cornerRadius;
-    protected float shadowPadding;
-    protected float accentBarHeight;
-    protected Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Paint innerFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Paint accentBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    protected Path clipPath = new Path();
-    protected RectF innerBounds;
-    protected int defaultFillColor;
-    protected int pressedFillColor;
-    protected int defaultBorderColor;
-    protected int defaultAccentColor;
-    protected int defaultTextColor;
-    protected int mutedTextColor;
-    private float textSize;
+    protected float scaledDensity;
+    protected float padH;
+    protected float padV;
+    protected float filamentRadius;
+    protected float cellHeightPx;
+
+    protected final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected final Paint bloomPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected final Paint filamentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    protected final TextPaint namePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    protected final TextPaint statePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+
+    protected int bgCanvasColor;
+    protected int nameColor;
+    protected int stateColor;
+
     private String text;
-    private String subtitle;
+    private String subtitle = "Action";
+    private float pulseAlpha = 0f;
+    private ValueAnimator pulseAnimator;
 
     public EButton(Context context) {
         this(context, null);
@@ -56,49 +58,40 @@ public class EButton extends View {
 
     public EButton(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        density = Resources.getSystem().getDisplayMetrics().density;
-        cornerRadius = 12f * density;
-        shadowPadding = 8f * density;
-        accentBarHeight = 3.5f * density;
+        density = context.getResources().getDisplayMetrics().density;
+        scaledDensity = context.getResources().getDisplayMetrics().scaledDensity;
+        padH = 16f * density;
+        padV = 14f * density;
+        filamentRadius = 3.5f * density; // 7dp diameter
+        cellHeightPx = 86f * density;
 
-        TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.EButton, defStyleAttr, 0);
-        defaultFillColor = a.getColor(R.styleable.EButton_colorButton,
-                ContextCompat.getColor(context, R.color.bg_card));
-        a.recycle();
+        bgCanvasColor = ContextCompat.getColor(context, R.color.bg_canvas);
+        nameColor = ContextCompat.getColor(context, R.color.filament_warm_text);
+        stateColor = ContextCompat.getColor(context, R.color.filament_warm_text);
 
-        pressedFillColor = ContextCompat.getColor(context, R.color.bg_card_hover);
-        defaultBorderColor = ContextCompat.getColor(context, R.color.border_subtle);
-        defaultAccentColor = ContextCompat.getColor(context, R.color.green_primary);
-        defaultTextColor = ContextCompat.getColor(context, R.color.text_main);
-        mutedTextColor = ContextCompat.getColor(context, R.color.text_muted);
+        bgPaint.setStyle(Paint.Style.FILL);
+        bgPaint.setColor(bgCanvasColor);
 
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(defaultFillColor);
-        paint.setShadowLayer(6f * density, 0, 3f * density, 0x55000000);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        bloomPaint.setStyle(Paint.Style.FILL);
+        haloPaint.setStyle(Paint.Style.FILL);
 
-        innerFillPaint.setStyle(Paint.Style.FILL);
-        innerFillPaint.setColor(defaultFillColor);
+        filamentPaint.setStyle(Paint.Style.FILL);
 
-        borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(1f * density);
-        borderPaint.setColor(defaultBorderColor);
+        ringPaint.setStyle(Paint.Style.STROKE);
+        ringPaint.setStrokeWidth(1.5f * density);
+        ringPaint.setColor(0xFF484642);
 
-        accentBarPaint.setStyle(Paint.Style.FILL);
-        accentBarPaint.setColor(defaultAccentColor);
+        Typeface mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        namePaint.setColor(nameColor);
+        namePaint.setTextSize(14f * scaledDensity);
+        namePaint.setTypeface(mediumTypeface);
+        namePaint.setLetterSpacing(-0.015f);
+        namePaint.setTextAlign(Paint.Align.LEFT);
 
-        textSize = 15f * density;
-        textPaint.setColor(defaultTextColor);
-        textPaint.setTextSize(textSize);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        textPaint.setLetterSpacing(0.04f);
-
-        subtitlePaint.setColor(mutedTextColor);
-        subtitlePaint.setTextSize(10.5f * density);
-        subtitlePaint.setTextAlign(Paint.Align.CENTER);
-        subtitlePaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        subtitlePaint.setLetterSpacing(0.06f);
+        statePaint.setColor(stateColor);
+        statePaint.setTextSize(11f * scaledDensity);
+        statePaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        statePaint.setTextAlign(Paint.Align.LEFT);
 
         setClickable(true);
     }
@@ -121,6 +114,41 @@ public class EButton extends View {
         return this.subtitle;
     }
 
+    protected boolean isMomentaryButton() {
+        return true;
+    }
+
+    @Override
+    public boolean performClick() {
+        if (isMomentaryButton()) {
+            triggerPulse();
+        }
+        return super.performClick();
+    }
+
+    protected void triggerPulse() {
+        if (pulseAnimator != null) {
+            pulseAnimator.cancel();
+        }
+        pulseAnimator = ValueAnimator.ofFloat(1f, 0f);
+        pulseAnimator.setDuration(380L);
+        pulseAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
+        pulseAnimator.addUpdateListener(anim -> {
+            pulseAlpha = (float) anim.getAnimatedValue();
+            invalidate();
+        });
+        pulseAnimator.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (pulseAnimator != null) {
+            pulseAnimator.cancel();
+            pulseAnimator = null;
+        }
+    }
+
     @Override
     protected void drawableStateChanged() {
         super.drawableStateChanged();
@@ -129,92 +157,172 @@ public class EButton extends View {
     }
 
     protected void updateVisualState() {
-        paint.setColor(isPressed() ? pressedFillColor : defaultFillColor);
-        borderPaint.setColor(defaultBorderColor);
-        borderPaint.setStrokeWidth(1f * density);
-        accentBarPaint.setColor(defaultAccentColor);
-        textPaint.setColor(defaultTextColor);
+        // Subclasses override for lit/dormant state styling.
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        int speMode = MeasureSpec.getMode(heightMeasureSpec);
-        if (speMode == MeasureSpec.AT_MOST || speMode == MeasureSpec.UNSPECIFIED) {
-            setMeasuredDimension(widthMeasureSpec, widthMeasureSpec);
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int desiredHeight = Math.round(cellHeightPx);
+        int height = resolveSize(desiredHeight, heightMeasureSpec);
+        setMeasuredDimension(width, height);
+    }
+
+    protected float getFilamentX() {
+        return getWidth() - padH - filamentRadius;
+    }
+
+    protected float getFilamentY() {
+        return padV + filamentRadius + 1.5f * density;
+    }
+
+    protected void drawRadialBloom(Canvas canvas, float cx, float cy, int innerColor, int midColor, float radius) {
+        if (radius <= 0f) {
+            return;
         }
+        bloomPaint.setShader(new RadialGradient(
+                cx, cy, radius,
+                new int[]{innerColor, midColor, Color.TRANSPARENT},
+                new float[]{0f, 0.44f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0f, 0f, getWidth(), getHeight(), bloomPaint);
     }
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        bounds = new RectF(shadowPadding, shadowPadding, w - shadowPadding, h - shadowPadding);
-        innerBounds = new RectF(bounds.left, bounds.top + accentBarHeight, bounds.right, bounds.bottom);
-        clipPath.reset();
-        clipPath.addRoundRect(bounds, cornerRadius, cornerRadius, Path.Direction.CW);
+    protected void drawFilamentGlow(Canvas canvas, float cx, float cy, int coreColor, int haloInner, int haloMid) {
+        float haloRadius = 15f * density;
+        haloPaint.setShader(new RadialGradient(
+                cx, cy, haloRadius,
+                new int[]{haloInner, haloMid, Color.TRANSPARENT},
+                new float[]{0f, 0.45f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(cx, cy, haloRadius, haloPaint);
+
+        filamentPaint.setColor(coreColor);
+        canvas.drawCircle(cx, cy, filamentRadius, filamentPaint);
     }
 
-    protected void drawText(Canvas canvas, String text) {
-        if (text == null || bounds == null) return;
-        float maxWidth = Math.max(0f, bounds.width() - 20f * density);
-        String remainingText = text.trim().toUpperCase();
-        ArrayList<String> toDraw = new ArrayList<>();
-        while (remainingText.length() > 0) {
-            int numOfChars = textPaint.breakText(remainingText, true, maxWidth, null);
-            if (numOfChars < remainingText.length()) {
-                for (int i = numOfChars - 1; i >= 0; i--) {
-                    if (remainingText.charAt(i) == ' ') {
-                        numOfChars = i;
-                        break;
-                    }
+    protected void drawBackgroundAndFilament(Canvas canvas) {
+        float fx = getFilamentX();
+        float fy = getFilamentY();
+        float effectivePulse = Math.max(pulseAlpha, isPressed() ? 0.65f : 0f);
+
+        if (effectivePulse > 0.01f) {
+            int inner = Color.argb(Math.round(56 * effectivePulse), 255, 255, 255);
+            int mid = Color.argb(Math.round(12 * effectivePulse), 255, 255, 255);
+            float bloomRadius = Math.max(getWidth(), getHeight()) * 0.78f;
+            drawRadialBloom(canvas, fx, fy, inner, mid, bloomRadius);
+
+            int haloInner = Color.argb(Math.round(150 * effectivePulse), 255, 255, 255);
+            int haloMid = Color.argb(Math.round(40 * effectivePulse), 255, 255, 255);
+            int core = Color.argb(Math.round(255 * effectivePulse), 255, 255, 255);
+            drawFilamentGlow(canvas, fx, fy, core, haloInner, haloMid);
+        }
+
+        ringPaint.setColor(effectivePulse > 0.01f
+                ? blendColor(0xFF484642, Color.WHITE, effectivePulse)
+                : 0xFF484642);
+        canvas.drawCircle(fx, fy, filamentRadius - 0.75f * density, ringPaint);
+    }
+
+    protected int getEffectiveNameColor() {
+        float effectivePulse = Math.max(pulseAlpha, isPressed() ? 0.65f : 0f);
+        if (effectivePulse > 0.01f) {
+            return blendColor(nameColor, Color.WHITE, effectivePulse);
+        }
+        return nameColor;
+    }
+
+    protected int getEffectiveStateColor() {
+        float effectivePulse = Math.max(pulseAlpha, isPressed() ? 0.65f : 0f);
+        if (effectivePulse > 0.01f) {
+            return blendColor(stateColor, 0xFFE5E2DC, effectivePulse);
+        }
+        return stateColor;
+    }
+
+    protected static int blendColor(int from, int to, float ratio) {
+        float clamped = Math.max(0f, Math.min(1f, ratio));
+        int a = Math.round(Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * clamped);
+        int r = Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * clamped);
+        int g = Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * clamped);
+        int b = Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * clamped);
+        return Color.argb(a, r, g, b);
+    }
+
+    protected void drawLabels(Canvas canvas) {
+        float w = getWidth();
+        float h = getHeight();
+        if (w <= 0f || h <= 0f) {
+            return;
+        }
+
+        // Top-left sentence-case state label
+        if (subtitle != null && !subtitle.isEmpty()) {
+            statePaint.setColor(getEffectiveStateColor());
+            Paint.FontMetrics sfm = statePaint.getFontMetrics();
+            float stateBaseline = getFilamentY() - (sfm.ascent + sfm.descent) / 2f;
+            canvas.drawText(subtitle, padH, stateBaseline, statePaint);
+        }
+
+        // Bottom-left sentence-case control name (up to 2 lines, ellipsized)
+        if (text == null || text.trim().isEmpty()) {
+            return;
+        }
+        namePaint.setColor(getEffectiveNameColor());
+        float maxWidth = Math.max(0f, w - padH * 2f);
+        String remaining = text.trim();
+        ArrayList<String> lines = new ArrayList<>(2);
+        while (!remaining.isEmpty() && lines.size() < 2) {
+            int count = namePaint.breakText(remaining, true, maxWidth, null);
+            if (count <= 0) {
+                break;
+            }
+            if (count < remaining.length()) {
+                if (lines.size() == 1) {
+                    CharSequence ellipsized = TextUtils.ellipsize(
+                            remaining, namePaint, maxWidth, TextUtils.TruncateAt.END);
+                    lines.add(ellipsized.toString());
+                    break;
+                }
+                int space = remaining.lastIndexOf(' ', count);
+                if (space > 0) {
+                    count = space;
                 }
             }
-            if (numOfChars == 0) {
-                numOfChars = textPaint.breakText(remainingText, true, maxWidth, null);
-                if (numOfChars == 0) break;
-            }
-            toDraw.add(remainingText.substring(0, numOfChars).trim());
-            remainingText = remainingText.substring(numOfChars).trim();
+            lines.add(remaining.substring(0, count).trim());
+            remaining = remaining.substring(count).trim();
         }
-        if (toDraw.isEmpty()) return;
+        if (lines.isEmpty()) {
+            return;
+        }
 
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float lineHeight = (fm.descent - fm.ascent) * 1.15f;
-        float totalHeight = lineHeight * toDraw.size();
-        boolean hasSubtitle = subtitle != null && !subtitle.isEmpty();
-        Paint.FontMetrics subFm = hasSubtitle ? subtitlePaint.getFontMetrics() : null;
-        float subGap = hasSubtitle ? 4f * density : 0f;
-        float subHeight = hasSubtitle ? (subFm.descent - subFm.ascent) : 0f;
-        float combinedHeight = totalHeight + subGap + subHeight;
-        float startY = bounds.centerY() - combinedHeight / 2f - fm.ascent + (accentBarHeight * 0.35f);
-        for (int i = 0; i < toDraw.size(); i++) {
-            canvas.drawText(toDraw.get(i), bounds.centerX(), startY + i * lineHeight, textPaint);
-        }
-        if (hasSubtitle) {
-            float subY = bounds.centerY() - combinedHeight / 2f + totalHeight + subGap - subFm.ascent + (accentBarHeight * 0.35f);
-            canvas.drawText(subtitle.toUpperCase(), bounds.centerX(), subY, subtitlePaint);
+        Paint.FontMetrics nfm = namePaint.getFontMetrics();
+        float lineHeight = (nfm.descent - nfm.ascent) * 1.12f;
+        float bottomBaseline = h - padV - nfm.descent;
+        float firstBaseline = bottomBaseline - (lines.size() - 1) * lineHeight;
+        for (int i = 0; i < lines.size(); i++) {
+            canvas.drawText(lines.get(i), padH, firstBaseline + i * lineHeight, namePaint);
         }
     }
 
     @Override
-    public void onDraw(Canvas canvas) {
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (bounds == null || innerBounds == null) return;
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
 
-        // Card fill with shadow
-        canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, paint);
+        canvas.drawRect(0f, 0f, getWidth(), getHeight(), bgPaint);
+        drawBackgroundAndFilament(canvas);
 
-        // Signature top accent bar wrapping smoothly around top corners (CSS border-top + border-radius)
-        innerFillPaint.setColor(paint.getColor());
-        canvas.save();
-        canvas.clipPath(clipPath);
-        canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, accentBarPaint);
-        canvas.drawRoundRect(innerBounds, cornerRadius, cornerRadius, innerFillPaint);
-        canvas.restore();
+        if (isPressed()) {
+            bgPaint.setColor(0x0AFFFFFF);
+            canvas.drawRect(0f, 0f, getWidth(), getHeight(), bgPaint);
+            bgPaint.setColor(bgCanvasColor);
+        }
 
-        // Crisp hairline / active border
-        canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, borderPaint);
-
-        drawText(canvas, getText());
+        drawLabels(canvas);
     }
 }

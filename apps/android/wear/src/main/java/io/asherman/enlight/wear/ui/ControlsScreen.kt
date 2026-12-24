@@ -1,13 +1,16 @@
 package io.asherman.enlight.wear.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,19 +26,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,13 +52,11 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.ExperimentalWearFoundationApi
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.rememberActiveFocusRequester
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
@@ -67,8 +73,10 @@ import io.asherman.enlight.wear.data.IndexedControl
 import io.asherman.enlight.wear.data.WatchRow
 import io.asherman.enlight.wear.data.WearJson
 import io.asherman.enlight.wear.data.buildWatchRows
-import io.asherman.enlight.wear.ui.theme.AshermanCard
 import io.asherman.enlight.wear.ui.theme.AshermanColors
+import io.asherman.enlight.wear.ui.theme.FadingHorizontalHairline
+import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalWearFoundationApi::class)
@@ -102,8 +110,8 @@ fun ControlsScreen(
             ScalingLazyColumn(
                 state = listState,
                 autoCentering = AutoCenteringParams(itemIndex = 1),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .rotaryScrollable(
@@ -112,52 +120,60 @@ fun ControlsScreen(
                     )
             ) {
                 item(key = "header") {
-                    HeaderStatusRow(
-                        phoneConnected = uiState.phoneConnected,
-                        isSyncing = uiState.isSyncing
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HeaderStatusRow(
+                            phoneConnected = uiState.phoneConnected,
+                            isSyncing = uiState.isSyncing
+                        )
+                        FadingHorizontalHairline()
+                    }
                 }
 
                 if (rows.isEmpty()) {
                     item(key = "empty") {
-                        EmptyControlsCard(
+                        EmptyControlsSection(
                             phoneConnected = uiState.phoneConnected,
                             isSyncing = uiState.isSyncing,
                             onSyncClick = onRefresh
                         )
                     }
                 } else {
-                    items(
+                    itemsIndexed(
                         items = rows,
-                        key = { it.key }
-                    ) { row ->
+                        key = { _, row -> row.key }
+                    ) { index, row ->
+                        val prevIsPair = index > 0 && rows[index - 1] is WatchRow.PairRow
+                        val nextIsPair = index < rows.lastIndex && rows[index + 1] is WatchRow.PairRow
+
                         when (row) {
                             is WatchRow.PairRow -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    CompactTileSlot(
-                                        entry = row.left,
-                                        stateValue = uiState.states[row.left.item.path],
-                                        isPending = uiState.pendingPaths.contains(row.left.item.path),
-                                        onToggle = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onToggle(it)
-                                        },
-                                        onButton = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onButton(it)
-                                        },
-                                        onOpenColor = onOpenColor,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    val right = row.right
-                                    if (right != null) {
-                                        CompactTileSlot(
-                                            entry = right,
-                                            stateValue = uiState.states[right.item.path],
-                                            isPending = uiState.pendingPaths.contains(right.item.path),
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .drawBehind {
+                                                // Central vertical 1dp spine hairline fading at open top/bottom ends
+                                                val strokeW = 1.dp.toPx()
+                                                val x = (size.width - strokeW) / 2f
+                                                val topColor = if (prevIsPair) AshermanColors.Hairline else Color.Transparent
+                                                val bottomColor = if (nextIsPair) AshermanColors.Hairline else Color.Transparent
+                                                drawRect(
+                                                    brush = Brush.verticalGradient(
+                                                        0f to topColor,
+                                                        0.28f to AshermanColors.Hairline,
+                                                        0.72f to AshermanColors.Hairline,
+                                                        1f to bottomColor
+                                                    ),
+                                                    topLeft = Offset(x, 0f),
+                                                    size = Size(strokeW, size.height)
+                                                )
+                                            }
+                                    ) {
+                                        MirroredTileSlot(
+                                            entry = row.left,
+                                            isLeftColumn = true,
+                                            stateValue = uiState.states[row.left.item.path],
+                                            isPending = uiState.pendingPaths.contains(row.left.item.path),
                                             onToggle = {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onToggle(it)
@@ -169,30 +185,53 @@ fun ControlsScreen(
                                             onOpenColor = onOpenColor,
                                             modifier = Modifier.weight(1f)
                                         )
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                        val right = row.right
+                                        if (right != null) {
+                                            MirroredTileSlot(
+                                                entry = right,
+                                                isLeftColumn = false,
+                                                stateValue = uiState.states[right.item.path],
+                                                isPending = uiState.pendingPaths.contains(right.item.path),
+                                                onToggle = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onToggle(it)
+                                                },
+                                                onButton = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onButton(it)
+                                                },
+                                                onOpenColor = onOpenColor,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
+                                    FadingHorizontalHairline()
                                 }
                             }
 
                             is WatchRow.FullRow -> {
                                 val item = row.control.item
-                                SliderControlCard(
-                                    item = item,
-                                    progress = WearJson.asFloatState(uiState.states[item.path]) ?: 0f,
-                                    isPending = uiState.pendingPaths.contains(item.path),
-                                    onStep = { next ->
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSliderStep(item, next)
-                                    },
-                                    onOpenDetail = { onOpenSlider(row.control.index) }
-                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SliderControlRow(
+                                        item = item,
+                                        progress = WearJson.asFloatState(uiState.states[item.path]) ?: 0f,
+                                        isPending = uiState.pendingPaths.contains(item.path),
+                                        onStep = { next ->
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSliderStep(item, next)
+                                        },
+                                        onOpenDetail = { onOpenSlider(row.control.index) }
+                                    )
+                                    FadingHorizontalHairline()
+                                }
                             }
                         }
                     }
 
                     item(key = "refresh_footer") {
-                        RefreshFooterChip(
+                        RefreshFooterButton(
                             isSyncing = uiState.isSyncing,
                             onClick = onRefresh
                         )
@@ -213,7 +252,7 @@ fun ControlsScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(AshermanColors.BgMain)
-                            .border(1.dp, AshermanColors.GreenPrimary, RoundedCornerShape(50))
+                            .border(1.dp, AshermanColors.Hairline, RoundedCornerShape(50))
                             .clickable(onClick = onDismissStatus)
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
@@ -233,8 +272,9 @@ fun ControlsScreen(
 }
 
 @Composable
-private fun CompactTileSlot(
+private fun MirroredTileSlot(
     entry: IndexedControl,
+    isLeftColumn: Boolean,
     stateValue: JsonElement?,
     isPending: Boolean,
     onToggle: (ControlItem) -> Unit,
@@ -243,23 +283,26 @@ private fun CompactTileSlot(
     modifier: Modifier = Modifier
 ) {
     when (entry.item.type) {
-        ControlType.toggle -> CompactToggleTile(
+        ControlType.toggle -> MirroredToggleCell(
             item = entry.item,
+            isLeftColumn = isLeftColumn,
             checked = WearJson.asBooleanState(stateValue) ?: false,
             isPending = isPending,
             onClick = { onToggle(entry.item) },
             modifier = modifier
         )
 
-        ControlType.button -> CompactButtonTile(
+        ControlType.button -> MirroredButtonCell(
             item = entry.item,
+            isLeftColumn = isLeftColumn,
             isPending = isPending,
             onClick = { onButton(entry.item) },
             modifier = modifier
         )
 
-        ControlType.color -> CompactColorTile(
+        ControlType.color -> MirroredColorCell(
             item = entry.item,
+            isLeftColumn = isLeftColumn,
             stateValue = stateValue,
             isPending = isPending,
             onClick = { onOpenColor(entry.index) },
@@ -276,220 +319,408 @@ private fun HeaderStatusRow(
     isSyncing: Boolean
 ) {
     val statusDotColor = when {
-        isSyncing -> AshermanColors.GreenBright
-        phoneConnected -> AshermanColors.GreenBright
-        else -> AshermanColors.WarningAmber
+        isSyncing -> AshermanColors.WarmFilament
+        phoneConnected -> AshermanColors.SageFilament
+        else -> AshermanColors.TextStateOff
     }
     val statusText = when {
-        isSyncing -> "SYNCING"
-        phoneConnected -> "LINKED"
-        else -> "OFFLINE"
+        isSyncing -> "Syncing"
+        phoneConnected -> "Linked"
+        else -> "Offline"
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(top = 2.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "ENLIGHT",
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            letterSpacing = 1.2.sp,
-            color = AshermanColors.GreenBright
+            text = "Enlight",
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            color = AshermanColors.TextHeading
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(statusDotColor)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = statusText,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            color = AshermanColors.TextMuted
-        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(statusDotColor)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = statusText,
+                fontSize = 10.sp,
+                color = AshermanColors.TextMuted
+            )
+        }
     }
 }
 
 @Composable
-private fun CompactToggleTile(
+private fun MirroredToggleCell(
     item: ControlItem,
+    isLeftColumn: Boolean,
     checked: Boolean,
     isPending: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AshermanCard(
-        active = checked,
-        onClick = onClick,
-        role = Role.Switch,
-        modifier = modifier.height(64.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val isLock = item.isLock
+
+    val filamentColor = when {
+        checked && isLock -> AshermanColors.SageFilament
+        checked -> AshermanColors.WarmFilament
+        else -> AshermanColors.DormantFilament
+    }
+    val bloomInner = if (isLock) AshermanColors.SageBloomInner else AshermanColors.WarmBloomInner
+    val bloomMid = if (isLock) AshermanColors.SageBloomMid else AshermanColors.WarmBloomMid
+    val nameColor = when {
+        checked && isLock -> AshermanColors.SageText
+        else -> AshermanColors.WarmText
+    }
+    val stateColor = when {
+        checked && isLock -> AshermanColors.SageLabel
+        checked -> AshermanColors.WarmLabel
+        else -> AshermanColors.TextStateOff
+    }
+    val stateText = if (isLock) {
+        if (checked) "Locked" else "Unlocked"
+    } else {
+        if (checked) "On" else "Off"
+    }
+
+    Box(
+        modifier = modifier
+            .height(66.dp)
+            .drawBehind {
+                val spinePad = 10.dp.toPx()
+                val topPad = 12.dp.toPx()
+                val filamentRadius = 3.dp.toPx() // 6dp diameter
+                val fx = if (isLeftColumn) size.width - spinePad else spinePad
+                val fy = topPad
+
+                if (checked) {
+                    val bloomRadius = max(size.width, size.height) * (if (isLock) 0.72f else 0.86f)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0f to bloomInner,
+                            0.44f to bloomMid,
+                            1f to Color.Transparent,
+                            center = Offset(fx, fy),
+                            radius = bloomRadius
+                        )
+                    )
+                    // Soft glow halo around 6dp filament
+                    val haloRadius = 11.dp.toPx()
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to filamentColor.copy(alpha = 0.55f),
+                            0.48f to filamentColor.copy(alpha = 0.14f),
+                            1f to Color.Transparent,
+                            center = Offset(fx, fy),
+                            radius = haloRadius
+                        ),
+                        radius = haloRadius,
+                        center = Offset(fx, fy)
+                    )
+                }
+
+                if (pressed) {
+                    drawRect(Color(0x0AFFFFFF))
+                }
+
+                // 6dp circular filament dot along center spine
+                drawCircle(
+                    color = filamentColor,
+                    radius = filamentRadius,
+                    center = Offset(fx, fy)
+                )
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch,
+                onClick = onClick
+            )
+            .padding(
+                start = if (isLeftColumn) 12.dp else 10.dp,
+                end = if (isLeftColumn) 10.dp else 12.dp,
+                top = 8.dp,
+                bottom = 9.dp
+            )
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = if (isLeftColumn) Alignment.Start else Alignment.End
         ) {
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(10.dp),
+                    indicatorColor = if (isLock) AshermanColors.SageFilament else AshermanColors.WarmFilament,
+                    trackColor = AshermanColors.BgTrack,
+                    strokeWidth = 1.5.dp
+                )
+            } else {
+                Text(
+                    text = stateText,
+                    fontSize = 9.5.sp,
+                    color = stateColor,
+                    textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End,
+                    maxLines = 1
+                )
+            }
+
             Text(
                 text = item.name,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (checked) Color.White else AshermanColors.TextHeading,
+                fontWeight = FontWeight.Medium,
+                color = nameColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            if (isPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(11.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 1.8.dp
-                )
-            } else {
-                Text(
-                    text = if (item.isLock) {
-                        if (checked) "LOCKED" else "UNLOCKED"
-                    } else {
-                        if (checked) "ON" else "OFF"
-                    },
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (checked) AshermanColors.GreenBright else AshermanColors.TextMuted
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun CompactButtonTile(
+private fun MirroredButtonCell(
     item: ControlItem,
+    isLeftColumn: Boolean,
     isPending: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val subtitle = (item.formattedArgument() ?: "Trigger").uppercase()
-    AshermanCard(
-        active = false,
-        onClick = onClick,
-        role = Role.Button,
-        modifier = modifier.height(64.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pulse = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val effectivePulse = max(pulse.value, if (pressed) 0.65f else 0f)
+    val methodLabel = remember(item.path) {
+        val method = item.path.substringAfterLast('.', "").replace('_', ' ').trim()
+        if (method.isNotEmpty()) {
+            method.replaceFirstChar { it.uppercaseChar() }
+        } else {
+            "Action"
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(66.dp)
+            .drawBehind {
+                val spinePad = 10.dp.toPx()
+                val topPad = 12.dp.toPx()
+                val filamentRadius = 3.dp.toPx() // 6dp diameter
+                val fx = if (isLeftColumn) size.width - spinePad else spinePad
+                val fy = topPad
+
+                if (effectivePulse > 0.01f) {
+                    val bloomRadius = max(size.width, size.height) * 0.80f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0f to Color.White.copy(alpha = 0.22f * effectivePulse),
+                            0.44f to Color.White.copy(alpha = 0.04f * effectivePulse),
+                            1f to Color.Transparent,
+                            center = Offset(fx, fy),
+                            radius = bloomRadius
+                        )
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = effectivePulse),
+                        radius = filamentRadius,
+                        center = Offset(fx, fy)
+                    )
+                }
+
+                // Hollow ring pip (1.5dp stroke #484642)
+                drawCircle(
+                    color = lerp(AshermanColors.ButtonRing, Color.White, effectivePulse),
+                    radius = filamentRadius - 0.75.dp.toPx(),
+                    center = Offset(fx, fy),
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    scope.launch {
+                        pulse.snapTo(1f)
+                        pulse.animateTo(0f, animationSpec = tween(durationMillis = 360))
+                    }
+                    onClick()
+                }
+            )
+            .padding(
+                start = if (isLeftColumn) 12.dp else 10.dp,
+                end = if (isLeftColumn) 10.dp else 12.dp,
+                top = 8.dp,
+                bottom = 9.dp
+            )
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = if (isLeftColumn) Alignment.Start else Alignment.End
         ) {
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(10.dp),
+                    indicatorColor = Color.White,
+                    trackColor = AshermanColors.BgTrack,
+                    strokeWidth = 1.5.dp
+                )
+            } else {
+                Text(
+                    text = methodLabel,
+                    fontSize = 9.5.sp,
+                    color = lerp(AshermanColors.WarmText, Color.White, effectivePulse),
+                    textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End,
+                    maxLines = 1
+                )
+            }
+
             Text(
                 text = item.name,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = AshermanColors.TextHeading,
-                maxLines = 1,
+                fontWeight = FontWeight.Medium,
+                color = lerp(AshermanColors.WarmText, Color.White, effectivePulse),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            if (isPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(11.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 1.8.dp
-                )
-            } else {
-                Text(
-                    text = subtitle,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AshermanColors.GreenBright,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun CompactColorTile(
+private fun MirroredColorCell(
     item: ControlItem,
+    isLeftColumn: Boolean,
     stateValue: JsonElement?,
     isPending: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rgb = WearJson.asRgbState(stateValue)
-    val swatchColor = if (rgb != null) {
+    val activeColor = if (rgb != null) {
         Color(rgb[0], rgb[1], rgb[2], 1f)
     } else {
-        AshermanColors.GreenBright
+        AshermanColors.WarmFilament
     }
+    val isLit = rgb == null || (rgb[0] + rgb[1] + rgb[2]) > 0.05f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
 
-    AshermanCard(
-        active = false,
-        onClick = onClick,
-        role = Role.Button,
-        modifier = modifier.height(64.dp)
+    Box(
+        modifier = modifier
+            .height(66.dp)
+            .drawBehind {
+                val spinePad = 10.dp.toPx()
+                val topPad = 12.dp.toPx()
+                val filamentRadius = 3.dp.toPx()
+                val fx = if (isLeftColumn) size.width - spinePad else spinePad
+                val fy = topPad
+
+                if (isLit) {
+                    val bloomRadius = max(size.width, size.height) * 0.80f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0f to activeColor.copy(alpha = 0.28f),
+                            0.44f to activeColor.copy(alpha = 0.05f),
+                            1f to Color.Transparent,
+                            center = Offset(fx, fy),
+                            radius = bloomRadius
+                        )
+                    )
+                    val haloRadius = 11.dp.toPx()
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to activeColor.copy(alpha = 0.55f),
+                            0.5f to activeColor.copy(alpha = 0.14f),
+                            1f to Color.Transparent,
+                            center = Offset(fx, fy),
+                            radius = haloRadius
+                        ),
+                        radius = haloRadius,
+                        center = Offset(fx, fy)
+                    )
+                }
+
+                if (pressed) {
+                    drawRect(Color(0x0AFFFFFF))
+                }
+
+                drawCircle(
+                    color = if (isLit) activeColor else AshermanColors.DormantFilament,
+                    radius = filamentRadius,
+                    center = Offset(fx, fy)
+                )
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(
+                start = if (isLeftColumn) 12.dp else 10.dp,
+                end = if (isLeftColumn) 10.dp else 12.dp,
+                top = 8.dp,
+                bottom = 9.dp
+            )
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = if (isLeftColumn) Alignment.Start else Alignment.End
         ) {
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(10.dp),
+                    indicatorColor = activeColor,
+                    trackColor = AshermanColors.BgTrack,
+                    strokeWidth = 1.5.dp
+                )
+            } else {
+                Text(
+                    text = "Color",
+                    fontSize = 9.5.sp,
+                    color = if (isLit) activeColor.copy(alpha = 0.88f) else AshermanColors.TextStateOff,
+                    textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End,
+                    maxLines = 1
+                )
+            }
+
             Text(
                 text = item.name,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = AshermanColors.TextHeading,
-                maxLines = 1,
+                fontWeight = FontWeight.Medium,
+                color = AshermanColors.WarmText,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = if (isLeftColumn) TextAlign.Start else TextAlign.End
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            if (isPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(11.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 1.8.dp
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(swatchColor)
-                        .border(1.dp, AshermanColors.BorderSubtle, CircleShape)
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun SliderControlCard(
+private fun SliderControlRow(
     item: ControlItem,
     progress: Float,
     isPending: Boolean,
@@ -499,90 +730,101 @@ private fun SliderControlCard(
     val clamped = progress.coerceIn(0f, 1f)
     val percent = (clamped * 100f).roundToInt()
 
-    AshermanCard(
-        active = clamped > 0.01f,
-        onClick = onOpenDetail,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenDetail)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Text(
+                text = item.name,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = AshermanColors.WarmText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            if (isPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    indicatorColor = AshermanColors.WarmFilament,
+                    trackColor = AshermanColors.BgTrack,
+                    strokeWidth = 1.6.dp
+                )
+            } else {
                 Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.title3,
-                    color = AshermanColors.TextHeading,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    text = "$percent%",
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
+                    style = MaterialTheme.typography.body1.copy(fontFeatureSettings = "tnum"),
+                    color = if (clamped > 0.01f) AshermanColors.WarmFilament else AshermanColors.TextStateOff
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                if (isPending) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        indicatorColor = AshermanColors.GreenBright,
-                        trackColor = AshermanColors.BgCanvas,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text(
-                        text = "$percent%",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = if (clamped > 0.01f) AshermanColors.GreenBright else AshermanColors.TextMuted
-                    )
-                }
             }
+        }
 
-            Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(7.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            StepPillButton(
+                label = "−",
+                enabled = clamped > 0f,
+                onClick = { onStep((clamped - 0.10f).coerceIn(0f, 1f)) }
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
             ) {
-                StepPillButton(
-                    label = "-",
-                    enabled = clamped > 0f,
-                    onClick = { onStep((clamped - 0.10f).coerceIn(0f, 1f)) }
+                val r = size.height / 2f
+                drawRoundRect(
+                    color = AshermanColors.BgTrack,
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = CornerRadius(r, r)
                 )
-
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(50))
-                ) {
+                val activeWidth = (size.width * clamped).coerceAtLeast(0f)
+                if (activeWidth > 0f) {
                     drawRoundRect(
-                        color = AshermanColors.BgCanvas,
+                        brush = Brush.horizontalGradient(
+                            0f to AshermanColors.WarmTrackStart,
+                            1f to AshermanColors.WarmFilament,
+                            startX = 0f,
+                            endX = max(size.height, activeWidth)
+                        ),
                         topLeft = Offset.Zero,
-                        size = size,
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                        size = Size(activeWidth, size.height),
+                        cornerRadius = CornerRadius(r, r)
                     )
-                    val activeWidth = (size.width * clamped).coerceAtLeast(0f)
-                    if (activeWidth > 0f) {
-                        drawRoundRect(
-                            color = AshermanColors.GreenBright,
-                            topLeft = Offset.Zero,
-                            size = Size(activeWidth, size.height),
-                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                        )
-                    }
                 }
-
-                StepPillButton(
-                    label = "+",
-                    enabled = clamped < 1f,
-                    onClick = { onStep((clamped + 0.10f).coerceIn(0f, 1f)) }
+                val strokeW = 1.dp.toPx()
+                val half = strokeW / 2f
+                drawRoundRect(
+                    color = AshermanColors.TrackRim,
+                    topLeft = Offset(half, half),
+                    size = Size(size.width - strokeW, size.height - strokeW),
+                    cornerRadius = CornerRadius(r - half, r - half),
+                    style = Stroke(width = strokeW)
                 )
             }
+
+            StepPillButton(
+                label = "+",
+                enabled = clamped < 1f,
+                onClick = { onStep((clamped + 0.10f).coerceIn(0f, 1f)) }
+            )
         }
     }
 }
@@ -595,112 +837,90 @@ private fun StepPillButton(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 30.dp, height = 24.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(AshermanColors.BgCanvas)
-            .border(
-                1.dp,
-                if (enabled) AshermanColors.GreenPrimary else AshermanColors.BorderSubtle,
-                RoundedCornerShape(8.dp)
-            )
+            .size(width = 26.dp, height = 22.dp)
+            .clip(RoundedCornerShape(50))
+            .background(AshermanColors.BgTrack)
+            .border(1.dp, AshermanColors.TrackRim, RoundedCornerShape(50))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = if (enabled) AshermanColors.TextHeading else AshermanColors.TextMuted
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            color = if (enabled) AshermanColors.TextMain else AshermanColors.TextStateOff
         )
     }
 }
 
 @Composable
-private fun RefreshFooterChip(
+private fun RefreshFooterButton(
     isSyncing: Boolean,
     onClick: () -> Unit
 ) {
-    Chip(
-        onClick = onClick,
-        enabled = !isSyncing,
-        label = {
-            Text(
-                text = if (isSyncing) "Syncing..." else "Refresh",
-                color = AshermanColors.TextHeading,
-                maxLines = 1
-            )
-        },
-        icon = {
-            if (isSyncing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    indicatorColor = AshermanColors.GreenBright,
-                    trackColor = AshermanColors.BgCanvas,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_refresh),
-                    contentDescription = "Refresh",
-                    tint = AshermanColors.GreenBright,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        },
-        colors = ChipDefaults.chipColors(
-            backgroundColor = AshermanColors.BgCard,
-            contentColor = AshermanColors.TextHeading
-        ),
-        border = ChipDefaults.chipBorder(
-            borderStroke = BorderStroke(1.dp, AshermanColors.GreenPrimary)
-        ),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp)
-    )
+            .clickable(enabled = !isSyncing, role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isSyncing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                indicatorColor = AshermanColors.WarmFilament,
+                trackColor = AshermanColors.BgTrack,
+                strokeWidth = 1.8.dp
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_refresh),
+                contentDescription = "Refresh",
+                tint = AshermanColors.TextMuted,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isSyncing) "Syncing..." else "Refresh",
+            fontSize = 11.5.sp,
+            color = AshermanColors.TextMuted
+        )
+    }
 }
 
 @Composable
-private fun EmptyControlsCard(
+private fun EmptyControlsSection(
     phoneConnected: Boolean,
     isSyncing: Boolean,
     onSyncClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AshermanCard(
-            active = false,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "No controls synced",
-                    style = MaterialTheme.typography.title3,
-                    color = AshermanColors.TextHeading,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (phoneConnected) {
-                        "Add controls in Enlight on your phone, then tap Sync."
-                    } else {
-                        "Connect your Pixel Watch to your phone via Bluetooth."
-                    },
-                    style = MaterialTheme.typography.caption1,
-                    color = AshermanColors.TextMuted,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+        Text(
+            text = "No controls synced",
+            style = MaterialTheme.typography.title3,
+            color = AshermanColors.TextHeading,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (phoneConnected) {
+                "Add controls in Enlight on your phone, then tap Refresh."
+            } else {
+                "Connect your Pixel Watch to your phone via Bluetooth."
+            },
+            style = MaterialTheme.typography.caption1,
+            color = AshermanColors.TextMuted,
+            textAlign = TextAlign.Center
+        )
         Spacer(modifier = Modifier.height(8.dp))
-        RefreshFooterChip(isSyncing = isSyncing, onClick = onSyncClick)
+        FadingHorizontalHairline()
+        RefreshFooterButton(isSyncing = isSyncing, onClick = onSyncClick)
     }
 }

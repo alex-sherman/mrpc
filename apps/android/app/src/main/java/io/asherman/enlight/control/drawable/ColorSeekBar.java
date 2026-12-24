@@ -1,283 +1,292 @@
 package io.asherman.enlight.control.drawable;
 
-
 import android.content.Context;
 import android.content.res.TypedArray;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.util.AttributeSet;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 
 import io.asherman.enlight.R;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import static java.lang.Math.abs;
-
+/**
+ * Sculpted Filament color spectrum slider: 8dp pill spectrum track at ~84% opacity with
+ * subtle 1dp rim and a 16dp borderless active-hue glowing orb handle.
+ */
 public class ColorSeekBar extends View {
-    private int[] mColorSeeds = new int[]{0xFF000000, 0xFF9900FF, 0xFF0000FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFF0000, 0xFFFF00FF, 0xFFFF6600, 0xFFFFFF00, 0xFFFFFFFF, 0xFF000000};
-    Paint colorPaint, black;
-    private float startDrag = 0.0f;
-    private OnColorChangeListener mOnColorChangeLister;
-    private Context mContext;
-    private Bitmap mTransparentBitmap;
-    private boolean mMovingColorBar;
-    private Rect mColorRect;
-    private int mThumbHeight = 20;
-    private int mBarHeight = 2;
-    private Paint mColorRectPaint;
-    private int mBarWidth;
-    private int mMaxPosition;
-    private int mColorBarPosition;
-    private float mThumbRadius;
-    private List<Integer> mColors = new ArrayList<>();
-    private int mColorsToInvoke = -1;
-    private boolean mInit = false;
+    private int[] colorSeeds = new int[]{
+            0xFFFF4B4B, 0xFFFF9A3C, 0xFFFFD48A, 0xFFFFF6E6,
+            0xFF6EE7A8, 0xFF47D7FF, 0xFF5E7BFF, 0xFFB96BFF, 0xFFFF5DA8
+    };
+
+    private final float density;
+    private final float trackHeight;
+    private final float orbRadius;
+    private final float haloRadius;
+    private final float desiredHeight;
+
+    private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint spectrumPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint trackRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private final RectF trackRect = new RectF();
+    private final Path trackClipPath = new Path();
+
+    private int maxPosition = 100;
+    private int colorBarPosition = 25;
+    private boolean dragging = false;
+    private OnColorChangeListener listener;
+
+    public interface OnColorChangeListener {
+        void onColorChangeListener(int colorBarPosition, int color, boolean finalCommit);
+    }
+
     public ColorSeekBar(Context context) {
-        super(context);
-        applyStyle(context, null, 0, 0);
+        this(context, null);
     }
 
     public ColorSeekBar(Context context, AttributeSet attrs) {
-        super(context, attrs);
-        applyStyle(context, attrs, 0, 0);
+        this(context, attrs, 0);
     }
 
     public ColorSeekBar(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        applyStyle(context, attrs, defStyleAttr, 0);
+        density = context.getResources().getDisplayMetrics().density;
+        trackHeight = 8f * density;
+        orbRadius = 8f * density; // 16dp diameter
+        haloRadius = 20f * density;
+        desiredHeight = 40f * density;
+
+        TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.ColorSeekBar, defStyleAttr, 0);
+        int colorsId = a.getResourceId(R.styleable.ColorSeekBar_colorSeeds, 0);
+        maxPosition = Math.max(1, a.getInteger(R.styleable.ColorSeekBar_maxPosition, 100));
+        colorBarPosition = a.getInteger(R.styleable.ColorSeekBar_colorBarPosition, 25);
+        a.recycle();
+
+        if (colorsId != 0) {
+            int[] loaded = getColorsById(context, colorsId);
+            if (loaded.length >= 2) {
+                colorSeeds = loaded;
+            }
+        }
+
+        trackBgPaint.setStyle(Paint.Style.FILL);
+        trackBgPaint.setColor(0xFF161514);
+
+        spectrumPaint.setStyle(Paint.Style.FILL);
+        spectrumPaint.setAlpha(214); // ~84% opacity
+
+        trackRimPaint.setStyle(Paint.Style.STROKE);
+        trackRimPaint.setStrokeWidth(1f * density);
+        trackRimPaint.setColor(0x10FFFFFF);
+
+        haloPaint.setStyle(Paint.Style.FILL);
+        orbPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private int[] getColorsById(Context context, int id) {
+        TypedArray typedArray = context.getResources().obtainTypedArray(id);
+        int[] colors = new int[typedArray.length()];
+        for (int j = 0; j < typedArray.length(); j++) {
+            colors[j] = typedArray.getColor(j, Color.WHITE);
+        }
+        typedArray.recycle();
+        return colors;
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        int speMode = MeasureSpec.getMode(heightMeasureSpec);
-        int h = MeasureSpec.getSize(mThumbHeight + mBarHeight);
-        if (speMode == MeasureSpec.AT_MOST || speMode == MeasureSpec.UNSPECIFIED) {
-            setMeasuredDimension(widthMeasureSpec, resolveSize(h, heightMeasureSpec));
-        }
-    }
-
-    protected void applyStyle(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
-
-        colorPaint = new Paint();
-        black = new Paint();
-        black.setARGB(255,0,0,0);
-        mContext = context;
-        //get attributes
-        TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.ColorSeekBar, defStyleAttr, defStyleRes);
-        int colorsId = a.getResourceId(R.styleable.ColorSeekBar_colorSeeds, 0);
-        mMaxPosition = a.getInteger(R.styleable.ColorSeekBar_maxPosition, 100);
-        mColorBarPosition = a.getInteger(R.styleable.ColorSeekBar_colorBarPosition, 0);
-        int mBackgroundColor = a.getColor(R.styleable.ColorSeekBar_bgColor, Color.TRANSPARENT);
-        mBarHeight = (int) a.getDimension(R.styleable.ColorSeekBar_barHeight, (float) dp2px(2));
-        mThumbHeight = (int) a.getDimension(R.styleable.ColorSeekBar_thumbHeight, (float) dp2px(30));
-        a.recycle();
-
-        if (colorsId != 0) mColorSeeds = getColorsById(colorsId);
-
-        setBackgroundColor(mBackgroundColor);
-
-    }
-
-    private int[] getColorsById(int id) {
-        if (isInEditMode()) {
-            String[] s = mContext.getResources().getStringArray(id);
-            int[] colors = new int[s.length];
-            for (int j = 0; j < s.length; j++) {
-                colors[j] = Color.parseColor(s[j]);
-            }
-            return colors;
-        } else {
-            TypedArray typedArray = mContext.getResources().obtainTypedArray(id);
-            int[] colors = new int[typedArray.length()];
-            for (int j = 0; j < typedArray.length(); j++) {
-                colors[j] = typedArray.getColor(j, Color.BLACK);
-            }
-            typedArray.recycle();
-            return colors;
-        }
-    }
-
-    private void init() {
-        //init size
-        mThumbRadius = mThumbHeight / 2;
-        int mPaddingSize = (int) mThumbRadius;
-
-        //init l r t b
-        int realLeft = getPaddingLeft() + mPaddingSize;
-        int realRight = getWidth() - getPaddingRight() - mPaddingSize;
-        int realTop = getHeight() / 2 - mBarHeight / 2;
-
-        mBarWidth = realRight - realLeft;
-
-        //init rect
-        mColorRect = new Rect(realLeft, realTop, realRight, realTop + mBarHeight);
-
-        //init paint
-        LinearGradient mColorGradient = new LinearGradient(0, 0, mColorRect.width(), 0, mColorSeeds, null, Shader.TileMode.MIRROR);
-        mColorRectPaint = new Paint();
-        mColorRectPaint.setShader(mColorGradient);
-        mColorRectPaint.setAntiAlias(true);
-        cacheColors();
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int height = resolveSize(Math.round(desiredHeight), heightMeasureSpec);
+        setMeasuredDimension(width, height);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        mTransparentBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_4444);
-        mTransparentBitmap.eraseColor(Color.TRANSPARENT);
-        init();
-        mInit = true;
-        if(mColorsToInvoke != -1) setColor(mColorsToInvoke);
-    }
+        float inset = orbRadius;
+        float left = getPaddingLeft() + inset;
+        float right = Math.max(left + 1f, w - getPaddingRight() - inset);
+        float cy = h / 2f;
+        trackRect.set(left, cy - trackHeight / 2f, right, cy + trackHeight / 2f);
+        trackClipPath.reset();
+        trackClipPath.addRoundRect(trackRect, trackHeight / 2f, trackHeight / 2f, Path.Direction.CW);
 
-    private void cacheColors() {
-        //if the view's size hasn't been initialized. do not cache.
-        if (mBarWidth < 1) return;
-        mColors.clear();
-        for (int i = 0; i <= mMaxPosition; i++) {
-            mColors.add(pickColor(i));
-        }
+        spectrumPaint.setShader(new LinearGradient(
+                trackRect.left, 0f, trackRect.right, 0f,
+                colorSeeds, null, Shader.TileMode.CLAMP
+        ));
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float colorPosition = (float) mColorBarPosition / mMaxPosition * mBarWidth;
-
-        colorPaint.setAntiAlias(true);
-        int color = getColor();
-        colorPaint.setColor(color);
-        //clear
-        canvas.drawBitmap(mTransparentBitmap, 0, 0, null);
-
-        //draw color bar
-        canvas.drawRect(mColorRect, mColorRectPaint);
-
-        //draw color bar thumb
-        float thumbX = colorPosition + mColorRect.left;
-        float thumbY = mColorRect.top + mColorRect.height() / 2;
-
-        canvas.drawCircle(thumbX, thumbY, mBarHeight + 7, black);
-        canvas.drawCircle(thumbX, thumbY, mBarHeight + 5, colorPaint);
-
         super.onDraw(canvas);
+        if (trackRect.width() <= 0f) {
+            return;
+        }
+
+        float radius = trackHeight / 2f;
+        float fraction = (float) colorBarPosition / (float) maxPosition;
+        float thumbX = trackRect.left + fraction * trackRect.width();
+        float thumbY = trackRect.centerY();
+
+        // Dark base + spectrum track at ~84% opacity
+        canvas.drawRoundRect(trackRect, radius, radius, trackBgPaint);
+        canvas.save();
+        canvas.clipPath(trackClipPath);
+        canvas.drawRect(trackRect, spectrumPaint);
+        canvas.restore();
+
+        // Subtle 1dp rim
+        float halfStroke = trackRimPaint.getStrokeWidth() / 2f;
+        canvas.drawRoundRect(
+                trackRect.left + halfStroke,
+                trackRect.top + halfStroke,
+                trackRect.right - halfStroke,
+                trackRect.bottom - halfStroke,
+                radius - halfStroke,
+                radius - halfStroke,
+                trackRimPaint
+        );
+
+        int activeColor = getColor();
+        int r = Color.red(activeColor);
+        int g = Color.green(activeColor);
+        int b = Color.blue(activeColor);
+
+        // Soft outer ambient glow halo in active hue
+        haloPaint.setShader(new RadialGradient(
+                thumbX, thumbY, haloRadius,
+                new int[]{
+                        Color.argb(110, r, g, b),
+                        Color.argb(30, r, g, b),
+                        Color.TRANSPARENT
+                },
+                new float[]{0f, 0.45f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(thumbX, thumbY, haloRadius, haloPaint);
+
+        // 16dp borderless glowing orb with active-hue radial core
+        int brightCenter = Color.rgb(
+                r + Math.round((255 - r) * 0.65f),
+                g + Math.round((255 - g) * 0.65f),
+                b + Math.round((255 - b) * 0.65f)
+        );
+        int deeperEdge = Color.rgb(
+                Math.round(r * 0.82f),
+                Math.round(g * 0.82f),
+                Math.round(b * 0.82f)
+        );
+        orbPaint.setShader(new RadialGradient(
+                thumbX, thumbY, orbRadius,
+                new int[]{brightCenter, activeColor, deeperEdge},
+                new float[]{0f, 0.6f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(thumbX, thumbY, orbRadius, orbPaint);
     }
 
+    private void updateFromX(float x) {
+        if (trackRect.width() <= 0f) {
+            return;
+        }
+        float fraction = (x - trackRect.left) / trackRect.width();
+        int next = Math.round(Math.max(0f, Math.min(1f, fraction)) * maxPosition);
+        if (next != colorBarPosition) {
+            colorBarPosition = next;
+            invalidate();
+            if (listener != null) {
+                listener.onColorChangeListener(colorBarPosition, getColor(), false);
+            }
+        }
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        float x = event.getX();
-        float y = event.getY();
-        switch (event.getAction()) {
-            case MotionEvent.ACTION_DOWN:
-                startDrag = 1.0f * (x - mColorRect.left) / mBarWidth * mMaxPosition;
-                if (isOnBar(mColorRect, x, y)) {
-                    mMovingColorBar = true;
-                }
-                break;
-            case MotionEvent.ACTION_MOVE:
-                getParent().requestDisallowInterceptTouchEvent(true);
-                if (mMovingColorBar) {
-                    float value = startDrag + (1.0f * (x - mColorRect.left) / mBarWidth * mMaxPosition - startDrag)
-                            / Math.max(1, (abs(y - mColorRect.centerY()) - 100) / 100.0f);
-                    mColorBarPosition = (int) value;
-                    if (mColorBarPosition < 0) mColorBarPosition = 0;
-                    if (mColorBarPosition > mMaxPosition) mColorBarPosition = mMaxPosition;
-                }
-                if (mOnColorChangeLister != null && (mMovingColorBar))
-                    mOnColorChangeLister.onColorChangeListener(mColorBarPosition, getColor());
-                invalidate();
-                break;
-            case MotionEvent.ACTION_UP:
-                mMovingColorBar = false;
-                break;
+        if (!isEnabled()) {
+            return false;
         }
-        return true;
-    }
-
-
-    private boolean isOnBar(Rect r, float x, float y) {
-        return r.left - mThumbRadius < x && x < r.right + mThumbRadius && r.top - mThumbRadius < y && y < r.bottom + mThumbRadius;
-    }
-
-    private int pickColor(int value) {
-        return pickColor((float) value / mMaxPosition * mBarWidth);
-    }
-
-    private int pickColor(float position) {
-        float unit = position / mBarWidth;
-        if (unit <= 0.0)
-            return mColorSeeds[0];
-
-        if (unit >= 1)
-            return mColorSeeds[mColorSeeds.length - 1];
-
-        float colorPosition = unit * (mColorSeeds.length - 1);
-        int i = (int) colorPosition;
-        colorPosition -= i;
-        int c0 = mColorSeeds[i];
-        int c1 = mColorSeeds[i + 1];
-//         mAlpha = mix(Color.alpha(c0), Color.alpha(c1), colorPosition);
-        int mRed = mix(Color.red(c0), Color.red(c1), colorPosition);
-        int mGreen = mix(Color.green(c0), Color.green(c1), colorPosition);
-        int mBlue = mix(Color.blue(c0), Color.blue(c1), colorPosition);
-        return Color.rgb(mRed, mGreen, mBlue);
-    }
-
-    private int mix(int start, int end, float position) {
-        return start + Math.round(position * (end - start));
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                dragging = true;
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                updateFromX(event.getX());
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (dragging) {
+                    updateFromX(event.getX());
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (dragging) {
+                    dragging = false;
+                    if (listener != null) {
+                        listener.onColorChangeListener(colorBarPosition, getColor(), true);
+                    }
+                }
+                return true;
+            default:
+                return super.onTouchEvent(event);
+        }
     }
 
     public int getColor() {
-        if (mColorBarPosition >= mColors.size()) {
-            return pickColor(mColorBarPosition);
+        return pickColor((float) colorBarPosition / (float) maxPosition);
+    }
+
+    private int pickColor(float unit) {
+        if (unit <= 0f) {
+            return colorSeeds[0];
         }
-        return mColors.get(mColorBarPosition);
+        if (unit >= 1f) {
+            return colorSeeds[colorSeeds.length - 1];
+        }
+        float pos = unit * (colorSeeds.length - 1);
+        int i = (int) pos;
+        float t = pos - i;
+        int c0 = colorSeeds[i];
+        int c1 = colorSeeds[i + 1];
+        int r = Math.round(Color.red(c0) + t * (Color.red(c1) - Color.red(c0)));
+        int g = Math.round(Color.green(c0) + t * (Color.green(c1) - Color.green(c0)));
+        int b = Math.round(Color.blue(c0) + t * (Color.blue(c1) - Color.blue(c0)));
+        return Color.rgb(r, g, b);
     }
 
-    public interface OnColorChangeListener {
-        /**
-         * @param colorBarPosition between 0-maxValue
-         * @param color         return the color contains alpha value whether showAlphaBar is true or without alpha value
-         */
-        void onColorChangeListener(int colorBarPosition, int color);
-    }
-
-    public void setOnColorChangeListener(OnColorChangeListener onColorChangeListener) {
-        this.mOnColorChangeLister = onColorChangeListener;
-    }
-
-    public int dp2px(float dpValue) {
-        final float scale = mContext.getResources().getDisplayMetrics().density;
-        return (int) (dpValue * scale);
-    }
-
-    public void setColorBarPosition(int value) {
-        this.mColorBarPosition = value;
-        mColorBarPosition = mColorBarPosition > mMaxPosition ? mMaxPosition : mColorBarPosition;
-        mColorBarPosition = mColorBarPosition < 0 ? 0 : mColorBarPosition;
+    public void setColorQuiet(int targetColor) {
+        int tr = Color.red(targetColor);
+        int tg = Color.green(targetColor);
+        int tb = Color.blue(targetColor);
+        int bestPos = colorBarPosition;
+        int bestDist = Integer.MAX_VALUE;
+        for (int p = 0; p <= maxPosition; p++) {
+            int c = pickColor((float) p / (float) maxPosition);
+            int dr = Color.red(c) - tr;
+            int dg = Color.green(c) - tg;
+            int db = Color.blue(c) - tb;
+            int dist = dr * dr + dg * dg + db * db;
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestPos = p;
+            }
+        }
+        colorBarPosition = bestPos;
         invalidate();
-        if (mOnColorChangeLister != null)
-            mOnColorChangeLister.onColorChangeListener(mColorBarPosition, getColor());
     }
 
-    public void setColor(int color) {
-        int withoutAlphaColor = Color.rgb(Color.red(color), Color.green(color), Color.blue(color));
-
-        if (mInit) {
-            int value = mColors.indexOf(withoutAlphaColor);
-            setColorBarPosition(value);
-        } else {
-            mColorsToInvoke = color;
-        }
+    public void setOnColorChangeListener(OnColorChangeListener listener) {
+        this.listener = listener;
     }
 }

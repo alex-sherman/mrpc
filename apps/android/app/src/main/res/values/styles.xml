@@ -1,46 +1,52 @@
 <resources>
 
-    <!-- Base application theme (asherman.io / zmk.asherman.io dark green) -->
+    <!-- Sculpted Filament OLED theme -->
     <style name="AppTheme" parent="Theme.AppCompat">
-        <item name="colorPrimary">@color/colorPrimary</item>
-        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
-        <item name="colorAccent">@color/colorAccent</item>
-        <item name="colorControlActivated">@color/green_bright</item>
-        <item name="colorControlHighlight">#330cce61</item>
+        <item name="colorPrimary">@color/bg_canvas</item>
+        <item name="colorPrimaryDark">@color/bg_canvas</item>
+        <item name="colorAccent">@color/filament_warm</item>
+        <item name="colorControlNormal">@color/action_icon_muted</item>
+        <item name="colorControlActivated">@color/filament_warm</item>
+        <item name="colorControlHighlight">#1affd48a</item>
 
-        <item name="android:windowBackground">@color/bg_main</item>
-        <item name="android:colorBackground">@color/bg_main</item>
+        <item name="android:windowBackground">@color/bg_canvas</item>
+        <item name="android:colorBackground">@color/bg_canvas</item>
         <item name="android:textColorPrimary">@color/text_heading</item>
         <item name="android:textColorSecondary">@color/text_muted</item>
         <item name="actionBarStyle">@style/EnlightActionBar</item>
+        <item name="android:windowContentOverlay">@null</item>
 
-        <item name="colorToggleActive">@color/green_active_fill</item>
-        <item name="colorToggleInactive">@color/bg_card</item>
-        <item name="colorButton">@color/bg_card</item>
+        <item name="colorToggleActive">@color/bg_canvas</item>
+        <item name="colorToggleInactive">@color/bg_canvas</item>
+        <item name="colorButton">@color/bg_canvas</item>
     </style>
 
     <style name="EnlightActionBar" parent="Widget.AppCompat.ActionBar.Solid">
         <item name="background">@drawable/bg_actionbar</item>
+        <item name="elevation">0dp</item>
         <item name="titleTextStyle">@style/EnlightActionBarTitle</item>
         <item name="subtitleTextStyle">@style/EnlightActionBarSubtitle</item>
     </style>
 
     <style name="EnlightActionBarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
         <item name="android:textColor">@color/text_heading</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textStyle">normal</item>
     </style>
 
     <style name="EnlightActionBarSubtitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
-        <item name="android:textColor">#d0ebd6</item>
+        <item name="android:textColor">@color/text_muted</item>
         <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="ControlLabelStyle">
-        <item name="android:gravity">center_horizontal</item>
-        <item name="android:layout_width">match_parent</item>
+        <item name="android:gravity">start</item>
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/text_heading</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/filament_warm_text</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

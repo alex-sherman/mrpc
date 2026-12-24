@@ -1,33 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- asherman.io / zmk.asherman.io palette -->
-    <color name="bg_canvas">#161819</color>
-    <color name="bg_main">#1b1d1e</color>
-    <color name="bg_card">#242729</color>
-    <color name="bg_card_hover">#2b2f32</color>
+    <!-- Sculpted Filament OLED palette -->
+    <color name="bg_canvas">#050506</color>
+    <color name="bg_main">#050506</color>
+    <color name="bg_card">#0d0d0e</color>
+    <color name="bg_card_hover">#141416</color>
 
-    <color name="green_primary">#3f8946</color>
-    <color name="green_dark">#175c35</color>
-    <color name="green_bright">#0cce61</color>
-    <color name="green_active_fill">#285c31</color>
+    <color name="filament_warm">#ffd48a</color>
+    <color name="filament_warm_label">#f4c16f</color>
+    <color name="filament_warm_text">#fff6e6</color>
+    <color name="filament_dormant">#242321</color>
 
-    <color name="text_heading">#f1f3f5</color>
-    <color name="text_main">#dadde1</color>
-    <color name="text_muted">#9aa0a6</color>
-    <color name="border_subtle">#18ffffff</color>
+    <color name="lock_sage">#6ee7a8</color>
+    <color name="lock_sage_label">#7ae2a7</color>
+    <color name="lock_sage_text">#e5faee</color>
+
+    <color name="hairline">#11ffffff</color>
+    <color name="track_bg">#161514</color>
+    <color name="track_rim">#10ffffff</color>
+
+    <color name="text_heading">#f7f4ee</color>
+    <color name="text_main">#c4bfb6</color>
+    <color name="text_muted">#6a6761</color>
+    <color name="text_dormant">#5b5852</color>
+    <color name="text_state_off">#4a4742</color>
+    <color name="action_icon_muted">#706c66</color>
+    <color name="border_subtle">#11ffffff</color>
+
+    <!-- Legacy / secondary-screen tokens harmonized to OLED filament palette -->
+    <color name="green_primary">#6ee7a8</color>
+    <color name="green_dark">#050506</color>
+    <color name="green_bright">#ffd48a</color>
+    <color name="green_active_fill">#1a1814</color>
 
     <!-- App theme tokens -->
-    <color name="colorPrimary">@color/green_primary</color>
-    <color name="colorPrimaryDark">@color/green_dark</color>
-    <color name="colorAccent">@color/green_bright</color>
+    <color name="colorPrimary">@color/bg_canvas</color>
+    <color name="colorPrimaryDark">@color/bg_canvas</color>
+    <color name="colorAccent">@color/filament_warm</color>
     <color name="black">#000000</color>
     <color name="gray">@color/bg_card</color>
 
     <array name="material_colors">
-        <item>#FFFFFF</item>
-        <item>#FF0000</item>
-        <item>#00FF00</item>
-        <item>#0000FF</item>
-        <item>#FF0000</item>
+        <item>#FF4B4B</item>
+        <item>#FF9A3C</item>
+        <item>#FFD48A</item>
+        <item>#FFF6E6</item>
+        <item>#6EE7A8</item>
+        <item>#47D7FF</item>
+        <item>#5E7BFF</item>
+        <item>#B96BFF</item>
+        <item>#FF5DA8</item>
     </array>
 </resources>

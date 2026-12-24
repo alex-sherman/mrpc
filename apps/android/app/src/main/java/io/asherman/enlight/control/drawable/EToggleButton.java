@@ -1,29 +1,34 @@
 package io.asherman.enlight.control.drawable;
 
 import android.content.Context;
-import android.content.res.TypedArray;
-import android.graphics.Color;
-import android.graphics.Paint;
+import android.graphics.Canvas;
 import android.util.AttributeSet;
-import android.view.View;
 
 import androidx.core.content.ContextCompat;
 
 import io.asherman.enlight.R;
 
 /**
- * Created by Alex Sherman on 2/25/2017.
+ * Sculpted Filament toggle cell: Warm Tungsten bloom for lights, Sage bloom for locks,
+ * quiet dormant OLED dark state when off/unlocked.
  */
-
 public class EToggleButton extends EButton {
     private boolean value;
-    private int activeFillColor;
-    private int activePressedFillColor;
-    private int inactiveFillColor;
-    private int brightGreenColor;
-    private Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private Paint inactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    CheckChangeListener listener;
+    private boolean lockMode;
+
+    private final int warmFilament;
+    private final int warmName;
+    private final int warmState;
+
+    private final int sageFilament;
+    private final int sageName;
+    private final int sageState;
+
+    private final int dormantFilament;
+    private final int dormantName;
+    private final int dormantState;
+
+    private CheckChangeListener listener;
 
     public EToggleButton(Context context) {
         this(context, null);
@@ -35,56 +40,92 @@ public class EToggleButton extends EButton {
 
     public EToggleButton(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.EToggleButton, defStyleAttr, 0);
-        activeFillColor = a.getColor(R.styleable.EToggleButton_colorToggleActive,
-                ContextCompat.getColor(context, R.color.green_active_fill));
-        inactiveFillColor = a.getColor(R.styleable.EToggleButton_colorToggleInactive,
-                ContextCompat.getColor(context, R.color.bg_card));
-        a.recycle();
 
-        activePressedFillColor = ContextCompat.getColor(context, R.color.green_primary);
-        brightGreenColor = ContextCompat.getColor(context, R.color.green_bright);
+        warmFilament = ContextCompat.getColor(context, R.color.filament_warm);
+        warmName = ContextCompat.getColor(context, R.color.filament_warm_text);
+        warmState = ContextCompat.getColor(context, R.color.filament_warm_label);
 
-        activePaint.setStyle(Paint.Style.FILL);
-        activePaint.setColor(activeFillColor);
-        activePaint.setShadowLayer(8f * density, 0, 0, 0x660cce61);
+        sageFilament = ContextCompat.getColor(context, R.color.lock_sage);
+        sageName = ContextCompat.getColor(context, R.color.lock_sage_text);
+        sageState = ContextCompat.getColor(context, R.color.lock_sage_label);
 
-        inactivePaint.setStyle(Paint.Style.FILL);
-        inactivePaint.setColor(inactiveFillColor);
-        inactivePaint.setShadowLayer(6f * density, 0, 3f * density, 0x55000000);
+        dormantFilament = ContextCompat.getColor(context, R.color.filament_dormant);
+        dormantName = ContextCompat.getColor(context, R.color.text_dormant);
+        dormantState = ContextCompat.getColor(context, R.color.text_state_off);
 
-        setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                setChecked(!isChecked());
-            }
-        });
+        setOnClickListener(view -> setChecked(!isChecked()));
         updateVisualState();
+    }
+
+    @Override
+    protected boolean isMomentaryButton() {
+        return false;
     }
 
     public boolean isChecked() {
         return value;
     }
 
+    public void setLockMode(boolean isLock) {
+        if (this.lockMode != isLock) {
+            this.lockMode = isLock;
+            updateVisualState();
+            invalidate();
+        }
+    }
+
+    public boolean isLockMode() {
+        return lockMode;
+    }
+
     @Override
     protected void updateVisualState() {
-        if (activePaint == null || inactivePaint == null) return;
         if (value) {
-            activePaint.setColor(isPressed() ? activePressedFillColor : activeFillColor);
-            paint = activePaint;
-            borderPaint.setColor(brightGreenColor);
-            borderPaint.setStrokeWidth(1.5f * density);
-            accentBarPaint.setColor(brightGreenColor);
-            textPaint.setColor(Color.WHITE);
-            subtitlePaint.setColor(brightGreenColor);
+            if (lockMode) {
+                nameColor = sageName;
+                stateColor = sageState;
+                setSubtitle("Locked");
+            } else {
+                nameColor = warmName;
+                stateColor = warmState;
+                setSubtitle("On");
+            }
         } else {
-            inactivePaint.setColor(isPressed() ? pressedFillColor : inactiveFillColor);
-            paint = inactivePaint;
-            borderPaint.setColor(defaultBorderColor);
-            borderPaint.setStrokeWidth(1f * density);
-            accentBarPaint.setColor(defaultAccentColor);
-            textPaint.setColor(defaultTextColor);
-            subtitlePaint.setColor(mutedTextColor);
+            nameColor = warmName;
+            stateColor = dormantState;
+            setSubtitle(lockMode ? "Unlocked" : "Off");
+        }
+    }
+
+    @Override
+    protected int getEffectiveNameColor() {
+        return nameColor;
+    }
+
+    @Override
+    protected int getEffectiveStateColor() {
+        return stateColor;
+    }
+
+    @Override
+    protected void drawBackgroundAndFilament(Canvas canvas) {
+        float fx = getFilamentX();
+        float fy = getFilamentY();
+
+        if (value) {
+            float bloomRadius = Math.max(getWidth(), getHeight()) * (lockMode ? 0.68f : 0.80f);
+            if (lockMode) {
+                // Sage pinpoint corner bloom: rgba(100,224,158,0.26) -> rgba(72,190,126,0.05) -> transparent
+                drawRadialBloom(canvas, fx, fy, 0x4264E09E, 0x0D48BE7E, bloomRadius);
+                drawFilamentGlow(canvas, fx, fy, sageFilament, 0x776EE7A8, 0x1E48BE7E);
+            } else {
+                // Warm tungsten corner bloom: rgba(255,198,108,0.32) -> rgba(255,160,54,0.06) -> transparent
+                drawRadialBloom(canvas, fx, fy, 0x52FFC66C, 0x0FFFA036, bloomRadius);
+                drawFilamentGlow(canvas, fx, fy, warmFilament, 0x88FFD48A, 0x24FFA036);
+            }
+        } else {
+            filamentPaint.setColor(dormantFilament);
+            canvas.drawCircle(fx, fy, filamentRadius, filamentPaint);
         }
     }
 

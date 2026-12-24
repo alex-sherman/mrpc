@@ -39,6 +39,13 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         return controlItems.size();
     }
 
+    public ControlItem getItem(int position) {
+        if (position < 0 || position >= controlItems.size()) {
+            return null;
+        }
+        return controlItems.get(position);
+    }
+
     @Override
     public int getItemViewType(int position) {
         switch (controlItems.get(position).type) {

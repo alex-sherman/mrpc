@@ -2,9 +2,13 @@ package io.asherman.enlight;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
+import androidx.annotation.NonNull;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.core.content.ContextCompat;
 import com.google.android.material.snackbar.Snackbar;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -65,9 +69,22 @@ public class MainActivity extends MRPCActivity {
         rootView = (CoordinatorLayout) findViewById(R.id.activity_main);
         recyclerView = (RecyclerView) findViewById(R.id.enlight_controls_list);
         recyclerView.setHasFixedSize(true);
-        recyclerView.setLayoutManager(new GridLayoutManager(this, 3));
 
         adapter = new ControlListAdapter(ControlSwitchDAO.getControls(this));
+        GridLayoutManager layoutManager = new GridLayoutManager(this, 2);
+        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                ControlItem item = adapter.getItem(position);
+                if (item != null && (item.type == ControlItem.ControlType.slider
+                        || item.type == ControlItem.ControlType.color)) {
+                    return 2;
+                }
+                return 1;
+            }
+        });
+        recyclerView.setLayoutManager(layoutManager);
+        recyclerView.addItemDecoration(new CrossgridDividerDecoration(this));
         recyclerView.setAdapter(adapter);
     }
 
@@ -85,6 +102,44 @@ public class MainActivity extends MRPCActivity {
             label = "Local Wi-Fi";
         }
         getSupportActionBar().setSubtitle(label);
+    }
+
+    private static class CrossgridDividerDecoration extends RecyclerView.ItemDecoration {
+        private final Paint paint = new Paint();
+        private final float thicknessPx;
+
+        CrossgridDividerDecoration(Context context) {
+            float density = context.getResources().getDisplayMetrics().density;
+            thicknessPx = Math.max(1f, density);
+            paint.setColor(ContextCompat.getColor(context, R.color.hairline));
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+            int childCount = parent.getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = parent.getChildAt(i);
+                RecyclerView.LayoutParams rawLp = (RecyclerView.LayoutParams) child.getLayoutParams();
+                float tx = child.getTranslationX();
+                float ty = child.getTranslationY();
+                float left = child.getLeft() + tx;
+                float right = child.getRight() + tx;
+                float top = child.getTop() + ty;
+                float bottom = child.getBottom() + ty;
+
+                // Shared bottom hairline across the cell
+                c.drawRect(left, bottom - thicknessPx, right, bottom, paint);
+
+                // Shared center vertical hairline between left and right columns
+                if (rawLp instanceof GridLayoutManager.LayoutParams) {
+                    GridLayoutManager.LayoutParams glp = (GridLayoutManager.LayoutParams) rawLp;
+                    if (glp.getSpanSize() == 1 && glp.getSpanIndex() == 0) {
+                        c.drawRect(right - thicknessPx, top, right, bottom, paint);
+                    }
+                }
+            }
+        }
     }
 
     @Override

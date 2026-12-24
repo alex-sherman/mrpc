@@ -22,7 +22,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +33,7 @@ import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.InlineSlider
 import androidx.wear.compose.material.InlineSliderDefaults
+import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
@@ -43,8 +43,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Full-screen dimmer for slider controls with an edge brightness ring, inline +/- controls,
- * and Pixel Watch rotating crown adjustment.
+ * Full-screen Warm Tungsten dimmer for slider controls with an edge brightness ring,
+ * inline +/- controls, and Pixel Watch rotating crown adjustment.
  */
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
@@ -99,9 +99,9 @@ fun SliderDetailScreen(
                     .padding(4.dp),
                 startAngle = 295f,
                 endAngle = 245f,
-                indicatorColor = AshermanColors.GreenBright,
-                trackColor = AshermanColors.BgCard,
-                strokeWidth = 6.dp
+                indicatorColor = AshermanColors.WarmFilament,
+                trackColor = AshermanColors.BgTrack,
+                strokeWidth = 5.dp
             )
 
             Column(
@@ -113,8 +113,8 @@ fun SliderDetailScreen(
             ) {
                 Text(
                     text = item.name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
                     color = AshermanColors.TextHeading,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -123,10 +123,8 @@ fun SliderDetailScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "$percent%",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 32.sp,
-                    color = if (percent > 0) AshermanColors.GreenBright else AshermanColors.TextMuted
+                    style = MaterialTheme.typography.display1,
+                    color = if (percent > 0) AshermanColors.WarmFilament else AshermanColors.TextStateOff
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 InlineSlider(
@@ -140,9 +138,9 @@ fun SliderDetailScreen(
                     valueRange = 0f..1f,
                     steps = 19,
                     colors = InlineSliderDefaults.colors(
-                        selectedBarColor = AshermanColors.GreenBright,
-                        unselectedBarColor = AshermanColors.BgMain,
-                        backgroundColor = AshermanColors.BgCard,
+                        selectedBarColor = AshermanColors.WarmFilament,
+                        unselectedBarColor = AshermanColors.BgTrack,
+                        backgroundColor = AshermanColors.BgMain,
                         spacerColor = AshermanColors.BgCanvas
                     ),
                     decreaseIcon = {
