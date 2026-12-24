@@ -23,6 +23,7 @@ object AshermanColors {
     val BgTrack = Color(0xFF161514)
     val TrackRim = Color(0x10FFFFFF)
     val Hairline = Color(0x11FFFFFF)
+    val TileBorder = Color(0x73FF9E3D)
 
     val WarmFilament = Color(0xFFFFD48A)
     val WarmLabel = Color(0xFFF4C16F)

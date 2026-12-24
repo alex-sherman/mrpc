@@ -125,7 +125,7 @@ fun ControlsScreen(
                             phoneConnected = uiState.phoneConnected,
                             isSyncing = uiState.isSyncing
                         )
-                        FadingHorizontalHairline()
+                        TileHorizontalBorder()
                     }
                 }
 
@@ -141,10 +141,7 @@ fun ControlsScreen(
                     itemsIndexed(
                         items = rows,
                         key = { _, row -> row.key }
-                    ) { index, row ->
-                        val prevIsPair = index > 0 && rows[index - 1] is WatchRow.PairRow
-                        val nextIsPair = index < rows.lastIndex && rows[index + 1] is WatchRow.PairRow
-
+                    ) { _, row ->
                         when (row) {
                             is WatchRow.PairRow -> {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -152,18 +149,10 @@ fun ControlsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .drawBehind {
-                                                // Central vertical 1dp spine hairline fading at open top/bottom ends
                                                 val strokeW = 1.dp.toPx()
                                                 val x = (size.width - strokeW) / 2f
-                                                val topColor = if (prevIsPair) AshermanColors.Hairline else Color.Transparent
-                                                val bottomColor = if (nextIsPair) AshermanColors.Hairline else Color.Transparent
                                                 drawRect(
-                                                    brush = Brush.verticalGradient(
-                                                        0f to topColor,
-                                                        0.28f to AshermanColors.Hairline,
-                                                        0.72f to AshermanColors.Hairline,
-                                                        1f to bottomColor
-                                                    ),
+                                                    color = AshermanColors.TileBorder,
                                                     topLeft = Offset(x, 0f),
                                                     size = Size(strokeW, size.height)
                                                 )
@@ -207,7 +196,7 @@ fun ControlsScreen(
                                             Spacer(modifier = Modifier.weight(1f))
                                         }
                                     }
-                                    FadingHorizontalHairline()
+                                    TileHorizontalBorder()
                                 }
                             }
 
@@ -224,7 +213,7 @@ fun ControlsScreen(
                                         },
                                         onOpenDetail = { onOpenSlider(row.control.index) }
                                     )
-                                    FadingHorizontalHairline()
+                                    TileHorizontalBorder()
                                 }
                             }
                         }
@@ -269,6 +258,16 @@ fun ControlsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun TileHorizontalBorder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(AshermanColors.TileBorder)
+    )
 }
 
 @Composable
@@ -453,8 +452,8 @@ private fun MirroredToggleCell(
             .padding(
                 start = if (isLeftColumn) 12.dp else 10.dp,
                 end = if (isLeftColumn) 10.dp else 12.dp,
-                top = 8.dp,
-                bottom = 9.dp
+                top = 6.dp,
+                bottom = 7.dp
             )
     ) {
         Column(
@@ -481,8 +480,8 @@ private fun MirroredToggleCell(
 
             Text(
                 text = item.name,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
+                fontSize = 17.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = nameColor,
                 maxLines = 2,
@@ -566,8 +565,8 @@ private fun MirroredButtonCell(
             .padding(
                 start = if (isLeftColumn) 12.dp else 10.dp,
                 end = if (isLeftColumn) 10.dp else 12.dp,
-                top = 8.dp,
-                bottom = 9.dp
+                top = 6.dp,
+                bottom = 7.dp
             )
     ) {
         Column(
@@ -594,8 +593,8 @@ private fun MirroredButtonCell(
 
             Text(
                 text = item.name,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
+                fontSize = 17.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = lerp(AshermanColors.WarmText, Color.White, effectivePulse),
                 maxLines = 2,
@@ -679,8 +678,8 @@ private fun MirroredColorCell(
             .padding(
                 start = if (isLeftColumn) 12.dp else 10.dp,
                 end = if (isLeftColumn) 10.dp else 12.dp,
-                top = 8.dp,
-                bottom = 9.dp
+                top = 6.dp,
+                bottom = 7.dp
             )
     ) {
         Column(
@@ -707,8 +706,8 @@ private fun MirroredColorCell(
 
             Text(
                 text = item.name,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
+                fontSize = 17.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = AshermanColors.WarmText,
                 maxLines = 2,

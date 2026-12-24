@@ -61,7 +61,7 @@ public class EButton extends View {
         density = context.getResources().getDisplayMetrics().density;
         scaledDensity = context.getResources().getDisplayMetrics().scaledDensity;
         padH = 16f * density;
-        padV = 14f * density;
+        padV = 12f * density;
         filamentRadius = 3.5f * density; // 7dp diameter
         cellHeightPx = 86f * density;
 
@@ -83,7 +83,7 @@ public class EButton extends View {
 
         Typeface mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         namePaint.setColor(nameColor);
-        namePaint.setTextSize(14f * scaledDensity);
+        namePaint.setTextSize(20f * scaledDensity);
         namePaint.setTypeface(mediumTypeface);
         namePaint.setLetterSpacing(-0.015f);
         namePaint.setTextAlign(Paint.Align.LEFT);
