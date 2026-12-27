@@ -80,7 +80,10 @@ export default class MRPC {
       .then(() => handler(value === undefined ? null : value))
       .then(
         (result) => ({ result: result === undefined ? null : result }),
-        (err) => ({ error: err instanceof Error ? err.message : String(err) })
+        (err) => {
+          console.error(`Local node ${node.uuid} error:`, err);
+          return { error: err instanceof Error ? err.message : String(err) };
+        }
       );
     if (dedupKey) {
       this.recentRequests.set(dedupKey, promise);
