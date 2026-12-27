@@ -71,6 +71,7 @@ static void handleDashboard() {
         html += "<label>Zone " + String(i + 1) + " Physical Relay (-1 = none, 0-3 = R1-R4)</label><input type='number' min='-1' max='3' name='r" + String(i) + "' value='" + String(cfg.relayMap[i]) + "'>";
     }
     html += "<label>On/Off Service</label><input type='text' name='on_service' value='" + htmlEscape(cfg.onService) + "'>";
+    html += "<label>Dim Target (blank = all remote zones)</label><input type='text' name='dim_target' value='" + htmlEscape(cfg.dimTarget) + "'>";
     html += "<label>Dim Service</label><input type='text' name='dim_service' value='" + htmlEscape(cfg.dimService) + "'>";
     html += "<label>Dim Step (0.02 - 0.50)</label><input type='text' name='dim_step' value='" + String(cfg.dimStep, 2) + "'>";
     html += "<label>Long Press Relay Toggle (ms)</label><input type='number' min='500' max='10000' name='long_press_ms' value='" + String(cfg.longPressMs) + "'>";
@@ -138,6 +139,10 @@ static void handleConfigPost() {
     if (srv.has_arg("on_service") && srv.arg("on_service").length() > 0) {
         strncpy(cfg.onService, srv.arg("on_service").c_str(), sizeof(cfg.onService) - 1);
         cfg.onService[sizeof(cfg.onService) - 1] = 0;
+    }
+    if (srv.has_arg("dim_target")) {
+        strncpy(cfg.dimTarget, srv.arg("dim_target").c_str(), sizeof(cfg.dimTarget) - 1);
+        cfg.dimTarget[sizeof(cfg.dimTarget) - 1] = 0;
     }
     if (srv.has_arg("dim_service") && srv.arg("dim_service").length() > 0) {
         strncpy(cfg.dimService, srv.arg("dim_service").c_str(), sizeof(cfg.dimService) - 1);

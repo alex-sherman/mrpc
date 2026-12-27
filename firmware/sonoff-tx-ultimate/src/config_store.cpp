@@ -70,6 +70,10 @@ void ConfigStore::load(SwitchConfig &cfg) {
         strncpy(cfg.onService, tx["on_service"].asString(), sizeof(cfg.onService) - 1);
         cfg.onService[sizeof(cfg.onService) - 1] = 0;
     }
+    if (tx["dim_target"].isString()) {
+        strncpy(cfg.dimTarget, tx["dim_target"].asString(), sizeof(cfg.dimTarget) - 1);
+        cfg.dimTarget[sizeof(cfg.dimTarget) - 1] = 0;
+    }
     if (tx["dim_service"].isString() && strlen(tx["dim_service"].asString()) > 0) {
         strncpy(cfg.dimService, tx["dim_service"].asString(), sizeof(cfg.dimService) - 1);
         cfg.dimService[sizeof(cfg.dimService) - 1] = 0;
@@ -115,6 +119,7 @@ void ConfigStore::save(const SwitchConfig &cfg) {
     tx["targets"] = targets;
     tx["relay_map"] = relayMap;
     tx["on_service"] = cfg.onService;
+    tx["dim_target"] = cfg.dimTarget;
     tx["dim_service"] = cfg.dimService;
     tx["dim_step"] = cfg.dimStep;
     tx["invert_zones"] = cfg.invertZones;

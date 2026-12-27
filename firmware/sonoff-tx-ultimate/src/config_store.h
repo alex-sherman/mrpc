@@ -22,6 +22,7 @@ struct SwitchConfig {
     // Default: only top zone (0) controls Relay 1 (GPIO18); lower zones are remote/MRPC-only.
     int8_t relayMap[BoardPins::MAX_GANGS] = {0, -1, -1, -1};
     char onService[32] = "light";
+    char dimTarget[48] = {0};
     char dimService[32] = "level";
     float dimStep = 0.15f;
     bool invertZones = false;

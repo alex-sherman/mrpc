@@ -169,6 +169,12 @@ void SwitchController::setDimLevel(float level) {
     haptic.swipe();
     leds.showDimBar(dimLevel);
 
+    if (cfg.dimTarget[0] != '\0') {
+        String dimPath = buildPath(cfg.dimTarget, cfg.dimService);
+        MRPC::rpc(dimPath.c_str(), Json::Value(dimLevel));
+        return;
+    }
+
     for (uint8_t i = 0; i < cfg.gangCount; i++) {
         if (isDirectRelayZone(i)) continue;
         if (!gangOn[i]) {
@@ -351,6 +357,10 @@ Json::Value SwitchController::svcConfig(Json::Value &arg, bool &success) {
         if (obj["on_service"].isString() && strlen(obj["on_service"].asString()) > 0) {
             strncpy(c.onService, obj["on_service"].asString(), sizeof(c.onService) - 1);
             c.onService[sizeof(c.onService) - 1] = 0;
+        }
+        if (obj["dim_target"].isString()) {
+            strncpy(c.dimTarget, obj["dim_target"].asString(), sizeof(c.dimTarget) - 1);
+            c.dimTarget[sizeof(c.dimTarget) - 1] = 0;
         }
         if (obj["dim_service"].isString() && strlen(obj["dim_service"].asString()) > 0) {
             strncpy(c.dimService, obj["dim_service"].asString(), sizeof(c.dimService) - 1);
