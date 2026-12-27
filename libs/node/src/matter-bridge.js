@@ -118,6 +118,10 @@ export class MatterBridge {
     }
 
     if (hasBehavior(endpoint, LevelControlClient)) {
+      // Coalesce overlapping level writes per endpoint (latest-value-wins) so slider
+      // drags don't flood Matter bulbs and drop their subscriptions.
+      let levelInFlight = null;
+      let pendingLevel = null;
       services.level = async (value) => {
         if (value === null || value === undefined) {
           const level = endpoint.stateOf(LevelControlClient).currentLevel;
@@ -127,13 +131,24 @@ export class MatterBridge {
         if (Number.isNaN(clamped)) {
           throw new Error("Invalid level value");
         }
-        const level = Math.round(clamped * 254);
-        await endpoint.commandsOf(LevelControlClient).moveToLevelWithOnOff({
-          level,
-          transitionTime: 2,
-          optionsMask: {},
-          optionsOverride: {},
-        });
+        pendingLevel = clamped;
+        if (!levelInFlight) {
+          levelInFlight = (async () => {
+            while (pendingLevel !== null) {
+              const target = pendingLevel;
+              pendingLevel = null;
+              await endpoint.commandsOf(LevelControlClient).moveToLevelWithOnOff({
+                level: Math.round(target * 254),
+                transitionTime: 2,
+                optionsMask: {},
+                optionsOverride: {},
+              });
+            }
+          })().finally(() => {
+            levelInFlight = null;
+          });
+        }
+        await levelInFlight;
         return clamped;
       };
     }

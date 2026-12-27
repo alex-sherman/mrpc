@@ -1,5 +1,6 @@
 package io.asherman.enlight.control;
 
+import android.os.SystemClock;
 import android.view.View;
 import android.widget.TextView;
 
@@ -15,10 +16,13 @@ import io.asherman.enlight.R;
 import io.asherman.enlight.control.drawable.DimmerSeekBar;
 
 public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
+    private static final long DRAG_SEND_INTERVAL_MS = 150L;
+
     public DimmerSeekBar group_seek;
     private final TextView valueLabel;
     private final int warmColor;
     private final int offColor;
+    private long lastSendMs;
 
     public SliderViewHolder(View v) {
         super(v);
@@ -43,12 +47,17 @@ public class SliderViewHolder extends ControlListAdapter.ControlViewHolder {
             public void onProgressChanged(DimmerSeekBar seekBar, int progress, boolean fromUser) {
                 updateValueLabel(progress);
                 if (fromUser) {
-                    MRPCActivity.mrpc(item.path, progress / 100.0f, null, false);
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastSendMs >= DRAG_SEND_INTERVAL_MS) {
+                        lastSendMs = now;
+                        MRPCActivity.mrpc(item.path, progress / 100.0f, null, false);
+                    }
                 }
             }
 
             @Override
             public void onStopTrackingTouch(DimmerSeekBar seekBar, int progress) {
+                lastSendMs = SystemClock.elapsedRealtime();
                 float value = progress / 100.0f;
                 AndroidMRPC mrpc = MRPCActivity.mrpc();
                 if (mrpc != null) {
