@@ -120,12 +120,17 @@ export class MatterBridge {
     if (hasBehavior(endpoint, LevelControlClient)) {
       // Coalesce overlapping level writes per endpoint (latest-value-wins) so slider
       // drags don't flood Matter bulbs and drop their subscriptions.
+      // Use gamma 2.2 so slider positions match perceived brightness.
+      const GAMMA = 2.2;
       let levelInFlight = null;
       let pendingLevel = null;
       services.level = async (value) => {
         if (value === null || value === undefined) {
           const level = endpoint.stateOf(LevelControlClient).currentLevel;
-          return level == null ? 0 : Math.round((level / 254) * 100) / 100;
+          if (!level) {
+            return 0;
+          }
+          return Math.round(Math.pow(Math.max(0, Math.min(254, level)) / 254, 1 / GAMMA) * 100) / 100;
         }
         const clamped = Math.max(0, Math.min(1, Number(value)));
         if (Number.isNaN(clamped)) {
@@ -137,8 +142,11 @@ export class MatterBridge {
             while (pendingLevel !== null) {
               const target = pendingLevel;
               pendingLevel = null;
+              const matterLevel = target <= 0
+                ? 0
+                : Math.max(1, Math.round(Math.pow(target, GAMMA) * 254));
               await endpoint.commandsOf(LevelControlClient).moveToLevelWithOnOff({
-                level: Math.round(target * 254),
+                level: matterLevel,
                 transitionTime: 2,
                 optionsMask: {},
                 optionsOverride: {},
