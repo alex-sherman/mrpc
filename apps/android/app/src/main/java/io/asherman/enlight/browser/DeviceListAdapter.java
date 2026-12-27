@@ -103,7 +103,9 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
             @Override
             public void onClick(View view) {
                 ArrayList<String> aliases = new ArrayList<String>(item.aliases);
-                aliases.add(item.uuid);
+                if (aliases.isEmpty()) {
+                    aliases.add(item.uuid);
+                }
                 HashMap<String, HashSet<String>> serviceMap = new HashMap<String, HashSet<String>>();
                 HashSet<String> serviceList = new HashSet<String>(item.services);
                 Preferences.filterBlackListedServices(browserActivity, serviceList);
