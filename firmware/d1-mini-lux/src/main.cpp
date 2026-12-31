@@ -58,8 +58,13 @@ static unsigned long lastTvSyncMs = 0;
 static unsigned int tvReqSeq = 0;
 static int lastSentBrightness = -1;
 static int pendingBrightness = -1;
+static bool hasSentWarmth = false;
+static bool hasPendingWarmth = false;
+static int lastSentWarmth = 0;
+static int pendingWarmth = 0;
 static char lastArtModeReqId[16] = "";
 static char lastSetBrightReqId[16] = "";
+static char lastSetWarmthReqId[16] = "";
 
 static float rawLux = 0.0f;
 static float smoothedLux = 0.0f;
@@ -94,6 +99,9 @@ struct LuxCurve {
     int minBrightness = 0;
     int maxBrightness = 10;
     float gamma = 1.0f;
+    float warmMaxLux = 41.0f;
+    int warmAtMin = 5;
+    int warmAtMax = 0;
     unsigned int syncIntervalMs = FRAME_TV_SYNC_INTERVAL_MS;
     unsigned int sampleIntervalMs = LUX_SAMPLE_INTERVAL_MS;
     float emaAlpha = LUX_EMA_ALPHA;
@@ -177,6 +185,18 @@ static void applyCurveObject(Json::Object &obj) {
     if (obj.has("gamma") && readFloat(obj["gamma"], f)) {
         curve.gamma = clampFloat(f, 0.1f, 5.0f);
     }
+    if (obj.has("warmMaxLux") && readFloat(obj["warmMaxLux"], f)) {
+        curve.warmMaxLux = clampFloat(f, 0.1f, 100000.0f);
+    }
+    if (curve.warmMaxLux <= curve.minLux) {
+        curve.warmMaxLux = curve.minLux + 1.0f;
+    }
+    if (obj.has("warmAtMin") && readInt(obj["warmAtMin"], i)) {
+        curve.warmAtMin = clampInt(i, -5, 5);
+    }
+    if (obj.has("warmAtMax") && readInt(obj["warmAtMax"], i)) {
+        curve.warmAtMax = clampInt(i, -5, 5);
+    }
     if (obj.has("syncIntervalMs") && readInt(obj["syncIntervalMs"], i)) {
         curve.syncIntervalMs = (unsigned int)clampInt(i, 500, 300000);
     }
@@ -195,6 +215,9 @@ static Json::Object *buildCurveObject() {
     (*obj)["minBrightness"] = curve.minBrightness;
     (*obj)["maxBrightness"] = curve.maxBrightness;
     (*obj)["gamma"] = curve.gamma;
+    (*obj)["warmMaxLux"] = curve.warmMaxLux;
+    (*obj)["warmAtMin"] = curve.warmAtMin;
+    (*obj)["warmAtMax"] = curve.warmAtMax;
     (*obj)["syncIntervalMs"] = curve.syncIntervalMs;
     (*obj)["sampleIntervalMs"] = curve.sampleIntervalMs;
     (*obj)["emaAlpha"] = curve.emaAlpha;
@@ -235,6 +258,24 @@ static int luxToFrameBrightness(float lux) {
     }
     float scaled = (float)curve.minBrightness + t * (float)(curve.maxBrightness - curve.minBrightness);
     return clampInt((int)lroundf(scaled), 0, 10);
+}
+
+// Logarithmic mapping from room lux to Samsung Frame Art Mode color temperature (-5..5).
+// Anchored at curve.minLux (warmAtMin, default 5) down to warmMaxLux (warmAtMax, default 0).
+static int luxToFrameWarmth(float lux) {
+    if (lux <= curve.minLux) {
+        return clampInt(curve.warmAtMin, -5, 5);
+    }
+    if (lux >= curve.warmMaxLux) {
+        return clampInt(curve.warmAtMax, -5, 5);
+    }
+    float lo = curve.minLux > 0.01f ? curve.minLux : 0.01f;
+    float hi = curve.warmMaxLux > lo ? curve.warmMaxLux : lo + 1.0f;
+    float logMin = log10f(lo);
+    float logMax = log10f(hi);
+    float t = clampFloat((log10f(lux) - logMin) / (logMax - logMin), 0.0f, 1.0f);
+    float scaled = (float)curve.warmAtMin + t * (float)(curve.warmAtMax - curve.warmAtMin);
+    return clampInt((int)lroundf(scaled), -5, 5);
 }
 
 static void pollSensor() {
@@ -364,6 +405,34 @@ static void sendSetBrightness(int value) {
     sendArtRequest(inner);
 }
 
+static void sendSetWarmth(int value) {
+    if (!tvReady) {
+        return;
+    }
+    int clamped = clampInt(value, -5, 5);
+    snprintf(lastSetWarmthReqId, sizeof(lastSetWarmthReqId), "w%u", ++tvReqSeq);
+    pendingWarmth = clamped;
+    hasPendingWarmth = true;
+    char inner[120];
+    snprintf(
+        inner,
+        sizeof(inner),
+        "{\"request\":\"set_color_temperature\",\"value\":%d,\"id\":\"%s\",\"request_id\":\"%s\"}",
+        clamped,
+        lastSetWarmthReqId,
+        lastSetWarmthReqId);
+    sendArtRequest(inner);
+}
+
+static void resetTvTargets() {
+    lastSentBrightness = -1;
+    pendingBrightness = -1;
+    hasSentWarmth = false;
+    hasPendingWarmth = false;
+    lastSetBrightReqId[0] = '\0';
+    lastSetWarmthReqId[0] = '\0';
+}
+
 static bool hasReqId(const char *inner, const char *reqId) {
     if (reqId[0] == '\0') {
         return false;
@@ -376,8 +445,7 @@ static bool hasReqId(const char *inner, const char *reqId) {
 static void handleTvTextMessage(const char *msg) {
     if (strstr(msg, "ms.channel.ready") != nullptr) {
         tvReady = true;
-        lastSentBrightness = -1;
-        pendingBrightness = -1;
+        resetTvTargets();
         lastTvSyncMs = 0;
         Serial.println("Frame TV art channel ready");
         requestArtModeStatus();
@@ -408,10 +476,15 @@ static void handleTvTextMessage(const char *msg) {
                     Serial.printf("Art mode on (lux=%.1f) -> brightness %d\n", smoothedLux, target);
                     sendSetBrightness(target);
                 }
+                int targetWarmth = luxToFrameWarmth(smoothedLux);
+                if (!hasSentWarmth || targetWarmth != lastSentWarmth) {
+                    Serial.printf("Art mode on (lux=%.1f) -> warmth %d\n", smoothedLux, targetWarmth);
+                    sendSetWarmth(targetWarmth);
+                }
             }
         } else if (strstr(inner, "\"value\":\"off\"") != nullptr) {
             tvArtModeOn = false;
-            lastSentBrightness = -1;
+            resetTvTargets();
         }
         lastArtModeReqId[0] = '\0';
         return;
@@ -424,6 +497,17 @@ static void handleTvTextMessage(const char *msg) {
         }
         pendingBrightness = -1;
         lastSetBrightReqId[0] = '\0';
+        return;
+    }
+
+    if (hasReqId(inner, lastSetWarmthReqId)) {
+        if (hasPendingWarmth) {
+            lastSentWarmth = pendingWarmth;
+            hasSentWarmth = true;
+            Serial.printf("Frame TV warmth confirmed: %d\n", lastSentWarmth);
+        }
+        hasPendingWarmth = false;
+        lastSetWarmthReqId[0] = '\0';
     }
 }
 
@@ -433,10 +517,8 @@ static void onTvWsEvent(WStype_t type, uint8_t *payload, size_t length) {
             Serial.println("Frame TV disconnected");
             tvReady = false;
             tvArtModeOn = false;
-            lastSentBrightness = -1;
-            pendingBrightness = -1;
+            resetTvTargets();
             lastArtModeReqId[0] = '\0';
-            lastSetBrightReqId[0] = '\0';
             break;
         case WStype_ERROR:
             Serial.printf("Frame TV WS error (len=%u)\n", (unsigned int)length);
@@ -502,9 +584,13 @@ static Json::Value statusService(Json::Value &arg, bool &success) {
     (*obj)["als"] = (unsigned int)rawAls;
     (*obj)["white"] = (unsigned int)rawWhite;
     (*obj)["frameBrightness"] = luxToFrameBrightness(smoothedLux);
+    (*obj)["frameWarmth"] = luxToFrameWarmth(smoothedLux);
     (*obj)["tvReady"] = tvReady;
     (*obj)["tvArtModeOn"] = tvArtModeOn;
     (*obj)["lastSentBrightness"] = lastSentBrightness;
+    if (hasSentWarmth) {
+        (*obj)["lastSentWarmth"] = lastSentWarmth;
+    }
     return obj;
 }
 
@@ -521,11 +607,12 @@ static Json::Value setCurveService(Json::Value &arg, bool &success) {
     }
     applyCurveObject(arg.asObject());
     saveCurveSettings();
-    lastSentBrightness = -1;
+    resetTvTargets();
     lastTvSyncMs = 0;
-    Serial.printf("Curve updated: minLux=%.2f maxLux=%.2f minB=%d maxB=%d gamma=%.2f sync=%ums sample=%ums alpha=%.2f\n",
+    Serial.printf("Curve updated: minLux=%.2f maxLux=%.2f minB=%d maxB=%d gamma=%.2f warmMaxLux=%.2f warmAtMin=%d warmAtMax=%d sync=%ums sample=%ums alpha=%.2f\n",
         curve.minLux, curve.maxLux, curve.minBrightness, curve.maxBrightness,
-        curve.gamma, curve.syncIntervalMs, curve.sampleIntervalMs, curve.emaAlpha);
+        curve.gamma, curve.warmMaxLux, curve.warmAtMin, curve.warmAtMax,
+        curve.syncIntervalMs, curve.sampleIntervalMs, curve.emaAlpha);
     return buildCurveObject();
 }
 
