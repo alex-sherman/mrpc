@@ -1,11 +1,32 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { BridgedDeviceBasicInformationClient } from "@matter/main/behaviors/bridged-device-basic-information";
 import { DoorLockClient } from "@matter/main/behaviors/door-lock";
 import { LevelControlClient } from "@matter/main/behaviors/level-control";
 import { OnOffClient } from "@matter/main/behaviors/on-off";
+import { RelativeHumidityMeasurementClient } from "@matter/main/behaviors/relative-humidity-measurement";
+import { TemperatureMeasurementClient } from "@matter/main/behaviors/temperature-measurement";
+import { ThermostatClient } from "@matter/main/behaviors/thermostat";
 import { DoorLock } from "@matter/main/clusters";
 import { ManualPairingCodeCodec } from "@matter/main/types";
+
+function centiToNum(raw) {
+  return raw == null ? null : Math.round(raw) / 100;
+}
+
+function getBridgedLabel(endpoint) {
+  if (!hasBehavior(endpoint, BridgedDeviceBasicInformationClient)) {
+    return null;
+  }
+  try {
+    const label = endpoint.stateOf(BridgedDeviceBasicInformationClient)?.nodeLabel;
+    if (typeof label === "string" && label.trim()) {
+      return label.trim().replace(/\s+/g, "");
+    }
+  } catch {}
+  return null;
+}
 
 function collectEndpoints(root, out = []) {
   for (const part of root.parts) {
@@ -28,9 +49,119 @@ export class MatterBridge {
     this.server = server;
     this.mrpc = mrpc;
     this.configPath = path.resolve(storagePath, "matter-devices.json");
+    this.historyPath = path.resolve(storagePath, "temperature-history.jsonl");
     this.config = this.loadConfig();
     this.registeredUuids = new Map(); // key -> uuid
     this.watchedNodes = new Set();
+    this.subscribedEndpoints = new Set(); // key -> telemetry subscribed
+  }
+
+  appendHistory(record) {
+    try {
+      fs.mkdirSync(path.dirname(this.historyPath), { recursive: true });
+      const line = JSON.stringify({ ts: new Date().toISOString(), ...record });
+      fs.appendFileSync(this.historyPath, `${line}\n`, "utf8");
+    } catch (err) {
+      console.error("Failed to append temperature-history.jsonl:", err.message);
+    }
+  }
+
+  readHistory({ key = null, alias = null, metric = null, since = null, limit = 500 } = {}) {
+    if (!fs.existsSync(this.historyPath)) {
+      return [];
+    }
+    const max = Math.max(1, Math.min(10000, Number(limit) || 500));
+    let sinceMs = null;
+    if (since != null && since !== "") {
+      const asNum = Number(since);
+      sinceMs = Number.isFinite(asNum) ? asNum : Date.parse(String(since));
+      if (Number.isNaN(sinceMs)) {
+        sinceMs = null;
+      }
+    }
+    const lines = fs.readFileSync(this.historyPath, "utf8").split("\n").filter(Boolean);
+    const out = [];
+    for (const line of lines) {
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (key && row.key !== key) {
+        continue;
+      }
+      if (alias && row.alias !== alias) {
+        continue;
+      }
+      if (metric && row.metric !== metric) {
+        continue;
+      }
+      if (sinceMs !== null) {
+        const tsMs = Date.parse(row.ts);
+        if (Number.isNaN(tsMs) || tsMs < sinceMs) {
+          continue;
+        }
+      }
+      out.push(row);
+    }
+    return out.length > max ? out.slice(out.length - max) : out;
+  }
+
+  subscribeTelemetry(node, endpoint, key, entry) {
+    if (this.subscribedEndpoints.has(key)) {
+      return;
+    }
+    const alias = entry.aliases?.[0] || key;
+    const recordMetric = (metric, raw) => {
+      const value = centiToNum(raw);
+      if (value === null) {
+        return;
+      }
+      this.appendHistory({ key, nodeId: node.id, endpoint: endpoint.number, alias, metric, value });
+    };
+
+    let subscribed = false;
+
+    if (hasBehavior(endpoint, TemperatureMeasurementClient)) {
+      subscribed = true;
+      try {
+        recordMetric("temperature", endpoint.stateOf(TemperatureMeasurementClient).measuredValue);
+        endpoint.events?.temperatureMeasurement?.measuredValue$Changed?.on?.((val) => {
+          recordMetric("temperature", val);
+        });
+      } catch (err) {
+        console.error(`Failed to subscribe temperature on ${key}:`, err.message);
+      }
+    }
+
+    if (hasBehavior(endpoint, RelativeHumidityMeasurementClient)) {
+      subscribed = true;
+      try {
+        recordMetric("humidity", endpoint.stateOf(RelativeHumidityMeasurementClient).measuredValue);
+        endpoint.events?.relativeHumidityMeasurement?.measuredValue$Changed?.on?.((val) => {
+          recordMetric("humidity", val);
+        });
+      } catch (err) {
+        console.error(`Failed to subscribe humidity on ${key}:`, err.message);
+      }
+    }
+
+    if (hasBehavior(endpoint, ThermostatClient)) {
+      subscribed = true;
+      try {
+        recordMetric("thermostat_temperature", endpoint.stateOf(ThermostatClient).localTemperature);
+        endpoint.events?.thermostat?.localTemperature$Changed?.on?.((val) => {
+          recordMetric("thermostat_temperature", val);
+        });
+      } catch (err) {
+        console.error(`Failed to subscribe thermostat on ${key}:`, err.message);
+      }
+    }
+
+    if (subscribed) {
+      this.subscribedEndpoints.add(key);
+    }
   }
 
   loadConfig() {
@@ -102,7 +233,32 @@ export class MatterBridge {
       };
     }
 
-    if (hasBehavior(endpoint, OnOffClient)) {
+    const isThermostat = hasBehavior(endpoint, ThermostatClient);
+
+    if (isThermostat) {
+      services.thermostat = async (value) => {
+        if (value !== null && value !== undefined) {
+          throw new Error("Thermostat control is currently read-only");
+        }
+        const state = endpoint.stateOf(ThermostatClient);
+        return {
+          localTemperatureC: centiToNum(state.localTemperature),
+          occupiedHeatingSetpointC: centiToNum(state.occupiedHeatingSetpoint),
+          occupiedCoolingSetpointC: centiToNum(state.occupiedCoolingSetpoint),
+          systemMode: state.systemMode ?? null,
+        };
+      };
+    }
+
+    if (hasBehavior(endpoint, TemperatureMeasurementClient)) {
+      services.temperature = async () => centiToNum(endpoint.stateOf(TemperatureMeasurementClient).measuredValue);
+    }
+
+    if (hasBehavior(endpoint, RelativeHumidityMeasurementClient)) {
+      services.humidity = async () => centiToNum(endpoint.stateOf(RelativeHumidityMeasurementClient).measuredValue);
+    }
+
+    if (!isThermostat && hasBehavior(endpoint, OnOffClient)) {
       services.light = async (value) => {
         if (value === null || value === undefined) {
           return Boolean(endpoint.stateOf(OnOffClient).onOff);
@@ -181,9 +337,10 @@ export class MatterBridge {
 
       let entry = existing;
       if (!entry) {
+        const bridgedLabel = getBridgedLabel(endpoint);
         const defaultAlias = preferredAlias && synced.length === 0
           ? preferredAlias
-          : `${node.id}_${endpoint.number}`;
+          : (bridgedLabel || `${node.id}_${endpoint.number}`);
         entry = {
           uuid: crypto.randomUUID(),
           aliases: [defaultAlias],
@@ -203,6 +360,7 @@ export class MatterBridge {
         services: boundServices,
       });
       this.registeredUuids.set(key, entry.uuid);
+      this.subscribeTelemetry(node, endpoint, key, entry);
       synced.push({
         key,
         nodeId: node.id,

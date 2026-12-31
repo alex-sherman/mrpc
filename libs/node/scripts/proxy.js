@@ -164,6 +164,17 @@ export function createProxyServer(mrpc, { apiKey = "", matterBridge = null } = {
           sendJson(res, 200, matterBridge.listDevices());
           return;
         }
+        if (req.method === "GET" && url.pathname === "/api/matter/history") {
+          const result = matterBridge.readHistory({
+            key: url.searchParams.get("key") || null,
+            alias: url.searchParams.get("alias") || null,
+            metric: url.searchParams.get("metric") || null,
+            since: url.searchParams.get("since") || null,
+            limit: url.searchParams.get("limit") || 500,
+          });
+          sendJson(res, 200, result);
+          return;
+        }
         if (req.method === "POST" && url.pathname === "/api/matter/pair") {
           const body = JSON.parse(await readBody(req));
           const result = await matterBridge.pair(body || {});
