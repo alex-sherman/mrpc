@@ -57,6 +57,8 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 return R.layout.view_button_item;
             case color:
                 return R.layout.view_color_item;
+            case thermostat:
+                return R.layout.view_thermostat_item;
         }
         return controlItems.get(position).type.ordinal();
     }
@@ -72,6 +74,8 @@ public class ControlListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             return new ButtonViewHolder(v);
         } else if (viewType == R.layout.view_color_item) {
             return new ColorViewHolder(v);
+        } else if (viewType == R.layout.view_thermostat_item) {
+            return new ThermostatViewHolder(v);
         } else {
             throw new IllegalStateException("Unknown type in onCreateViewHolder");
         }

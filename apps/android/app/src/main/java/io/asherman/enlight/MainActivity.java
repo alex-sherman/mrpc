@@ -77,7 +77,8 @@ public class MainActivity extends MRPCActivity {
             public int getSpanSize(int position) {
                 ControlItem item = adapter.getItem(position);
                 if (item != null && (item.type == ControlItem.ControlType.slider
-                        || item.type == ControlItem.ControlType.color)) {
+                        || item.type == ControlItem.ControlType.color
+                        || item.type == ControlItem.ControlType.thermostat)) {
                     return 2;
                 }
                 return 1;

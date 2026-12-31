@@ -8,11 +8,40 @@ import { OnOffClient } from "@matter/main/behaviors/on-off";
 import { RelativeHumidityMeasurementClient } from "@matter/main/behaviors/relative-humidity-measurement";
 import { TemperatureMeasurementClient } from "@matter/main/behaviors/temperature-measurement";
 import { ThermostatClient } from "@matter/main/behaviors/thermostat";
-import { DoorLock } from "@matter/main/clusters";
+import { DoorLock, Thermostat } from "@matter/main/clusters";
 import { ManualPairingCodeCodec } from "@matter/main/types";
+
+const THERMOSTAT_MODES = {
+  off: Thermostat.SystemMode.Off,
+  auto: Thermostat.SystemMode.Auto,
+  cool: Thermostat.SystemMode.Cool,
+  heat: Thermostat.SystemMode.Heat,
+};
+const VALID_THERMOSTAT_MODE_NUMS = new Set(Object.values(THERMOSTAT_MODES));
 
 function centiToNum(raw) {
   return raw == null ? null : Math.round(raw) / 100;
+}
+
+function numToCenti(raw, minC = 7, maxC = 35) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) {
+    throw new Error(`Invalid temperature value: ${raw}`);
+  }
+  const clamped = Math.max(minC, Math.min(maxC, num));
+  return Math.round(clamped * 100);
+}
+
+function parseSystemMode(raw) {
+  if (typeof raw === "string") {
+    const mapped = THERMOSTAT_MODES[raw.trim().toLowerCase()];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  } else if (typeof raw === "number" && VALID_THERMOSTAT_MODE_NUMS.has(raw)) {
+    return raw;
+  }
+  throw new Error(`Invalid thermostat systemMode: ${raw}`);
 }
 
 function getBridgedLabel(endpoint) {
@@ -241,10 +270,7 @@ export class MatterBridge {
     const isThermostat = hasBehavior(endpoint, ThermostatClient);
 
     if (isThermostat) {
-      services.thermostat = async (value) => {
-        if (value !== null && value !== undefined) {
-          throw new Error("Thermostat control is currently read-only");
-        }
+      const readThermostatState = () => {
         const state = endpoint.stateOf(ThermostatClient);
         return {
           localTemperatureC: centiToNum(state.localTemperature),
@@ -252,6 +278,47 @@ export class MatterBridge {
           occupiedCoolingSetpointC: centiToNum(state.occupiedCoolingSetpoint),
           systemMode: state.systemMode ?? null,
         };
+      };
+
+      let thermoInFlight = null;
+      let pendingPatch = null;
+
+      services.thermostat = async (value) => {
+        if (value === null || value === undefined) {
+          return readThermostatState();
+        }
+        if (typeof value !== "object" || Array.isArray(value)) {
+          throw new Error("Thermostat update must be an object");
+        }
+
+        const patch = {};
+        if (value.systemMode !== undefined && value.systemMode !== null) {
+          patch.systemMode = parseSystemMode(value.systemMode);
+        }
+        if (value.occupiedHeatingSetpointC !== undefined && value.occupiedHeatingSetpointC !== null) {
+          patch.occupiedHeatingSetpoint = numToCenti(value.occupiedHeatingSetpointC);
+        }
+        if (value.occupiedCoolingSetpointC !== undefined && value.occupiedCoolingSetpointC !== null) {
+          patch.occupiedCoolingSetpoint = numToCenti(value.occupiedCoolingSetpointC);
+        }
+        if (Object.keys(patch).length === 0) {
+          throw new Error("No valid thermostat fields provided");
+        }
+
+        pendingPatch = pendingPatch ? { ...pendingPatch, ...patch } : patch;
+        if (!thermoInFlight) {
+          thermoInFlight = (async () => {
+            while (pendingPatch !== null) {
+              const nextPatch = pendingPatch;
+              pendingPatch = null;
+              await endpoint.setStateOf(ThermostatClient, nextPatch);
+            }
+          })().finally(() => {
+            thermoInFlight = null;
+          });
+        }
+        await thermoInFlight;
+        return readThermostatState();
       };
     }
 

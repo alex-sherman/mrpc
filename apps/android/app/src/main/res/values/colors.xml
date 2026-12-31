@@ -15,6 +15,15 @@
     <color name="lock_sage_label">#7ae2a7</color>
     <color name="lock_sage_text">#e5faee</color>
 
+    <color name="thermo_cool">#6ec6ff</color>
+    <color name="thermo_cool_text">#e6f5ff</color>
+    <color name="thermo_heat_fill">#24180c</color>
+    <color name="thermo_cool_fill">#0f2230</color>
+    <color name="thermo_auto_fill">#102319</color>
+    <color name="thermo_off_fill">#141416</color>
+    <color name="thermo_pill_bg">#111112</color>
+    <color name="thermo_pill_border">#1affffff</color>
+
     <color name="hairline">#73ff9e3d</color>
     <color name="track_bg">#161514</color>
     <color name="track_rim">#10ffffff</color>

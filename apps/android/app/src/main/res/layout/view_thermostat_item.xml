@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@color/bg_canvas"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp">
+
+    <!-- Header row: label, mode badge, unit toggle -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/group_label"
+            style="@style/ControlLabelStyle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Thermostat" />
+
+        <TextView
+            android:id="@+id/thermo_mode_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.06"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:textColor="@color/text_muted"
+            android:textSize="10sp"
+            android:text="OFF" />
+
+        <TextView
+            android:id="@+id/thermo_unit_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
+            android:text="°F" />
+    </LinearLayout>
+
+    <!-- Main temperature readout + target stepper -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/thermo_ambient"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-light"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:textColor="@color/text_heading"
+                android:textSize="36sp"
+                android:text="--°" />
+
+            <TextView
+                android:id="@+id/thermo_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp"
+                android:text="Loading..." />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/thermo_stepper_group"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/thermo_minus"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:gravity="center"
+                android:fontFamily="sans-serif-light"
+                android:textColor="@color/text_heading"
+                android:textSize="22sp"
+                android:text="−" />
+
+            <LinearLayout
+                android:id="@+id/thermo_target_box"
+                android:layout_width="60dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center">
+
+                <TextView
+                    android:id="@+id/thermo_target"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:textColor="@color/filament_warm"
+                    android:textSize="20sp"
+                    android:text="--°" />
+
+                <TextView
+                    android:id="@+id/thermo_target_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.06"
+                    android:textColor="@color/text_muted"
+                    android:textSize="9sp"
+                    android:text="TARGET" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/thermo_plus"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:gravity="center"
+                android:fontFamily="sans-serif-light"
+                android:textColor="@color/text_heading"
+                android:textSize="22sp"
+                android:text="+" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Ambient vs target filament bar -->
+    <io.asherman.enlight.control.drawable.ThermostatBarView
+        android:id="@+id/thermo_bar"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:layout_marginTop="8dp" />
+
+    <!-- Mode pills: Off / Heat / Cool / Auto -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/thermo_mode_off"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:gravity="center"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="12sp"
+            android:textColor="@color/text_muted"
+            android:text="Off" />
+
+        <TextView
+            android:id="@+id/thermo_mode_heat"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:gravity="center"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="12sp"
+            android:textColor="@color/text_muted"
+            android:text="Heat" />
+
+        <TextView
+            android:id="@+id/thermo_mode_cool"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:gravity="center"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="12sp"
+            android:textColor="@color/text_muted"
+            android:text="Cool" />
+
+        <TextView
+            android:id="@+id/thermo_mode_auto"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="12sp"
+            android:textColor="@color/text_muted"
+            android:text="Auto" />
+    </LinearLayout>
+
+</LinearLayout>

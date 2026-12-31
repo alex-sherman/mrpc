@@ -85,6 +85,21 @@ public class AddControlDialog extends DialogFragment {
         // Service List
         final ArrayAdapter<String> functionAdapter = new ArrayAdapter<String>(getActivity(), android.R.layout.simple_spinner_item);
         functionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        functionList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> adapterView, View view, int i, long l) {
+                String svc = functionAdapter.getItem(i);
+                if ("thermostat".equals(svc)) {
+                    controlType.setSelection(ControlItem.ControlType.thermostat.ordinal());
+                } else if ("level".equals(svc)) {
+                    controlType.setSelection(ControlItem.ControlType.slider.ordinal());
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> adapterView) {
+            }
+        });
         functionList.setAdapter(functionAdapter);
 
         // Name List

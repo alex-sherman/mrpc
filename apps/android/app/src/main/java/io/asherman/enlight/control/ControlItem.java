@@ -12,7 +12,8 @@ public class ControlItem {
         toggle,
         slider,
         button,
-        color;
+        color,
+        thermostat;
         public static String[] names() {
             ControlType[] states = values();
             String[] names = new String[states.length];

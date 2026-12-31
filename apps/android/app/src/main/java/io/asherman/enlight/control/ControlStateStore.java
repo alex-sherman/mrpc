@@ -156,7 +156,8 @@ public final class ControlStateStore {
                 queryPaths.add(item.path);
                 togglePaths.add(item.path);
             } else if (item.type == ControlItem.ControlType.slider
-                    || item.type == ControlItem.ControlType.color) {
+                    || item.type == ControlItem.ControlType.color
+                    || item.type == ControlItem.ControlType.thermostat) {
                 queryPaths.add(item.path);
             }
         }
