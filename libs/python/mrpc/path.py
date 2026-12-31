@@ -8,7 +8,7 @@ class Path(object):
         self.is_wildcard = False
         self.path = None
 
-        if type(path) is str or type(path) is unicode:
+        if isinstance(path, str):
             self.path = str(path)
             splitted = path.split(".")
             if len(splitted) == 2:
@@ -17,10 +17,10 @@ class Path(object):
             else:
                 self.name = self.path
             # Ignore leading slashes for backwards compatibility
-            if self.name[0] == '/':
+            if self.name.startswith('/'):
                 self.name = self.name[1:]
         else:
-            raise InvalidPath("Invalid path: " + path)
+            raise InvalidPath("Invalid path: " + str(path))
 
     @property
     def guid(self):

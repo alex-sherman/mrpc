@@ -40,7 +40,7 @@ class MRPC(object):
         if guid is None:
             guid = uuid.uuid4()
         self.guid = guid
-        self.aliases = [guid.hex]
+        self.aliases = [str(guid)]
         self.path_cache = defaultdict(PathCacheEntry)
         self._request_id = 0
         self.requests = {}
@@ -83,12 +83,12 @@ class MRPC(object):
     def rpc(self, path, value = None, timeout = 3, resend_delay = 0.5):
         msg = Message(
             id = self.request_id(),
-            src = self.guid.hex,
+            src = str(self.guid),
             dst = path,
             value = value)
         output = RPCRequest(msg, timeout, resend_delay, self.transport)
-        output.send()
-        self.path_cache[path].on_send()
+        cached_uuids = self.path_cache[path].on_send()
+        output.send(cached_uuids)
         self.requests[msg.id] = output
         return output
 
@@ -123,7 +123,7 @@ class MRPC(object):
                     if dst.is_match(service_name, service, self):
                         response = Message(
                             id = message.id,
-                            src = self.guid.hex,
+                            src = str(self.guid),
                             dst = message.src)
                         try:
                             response.result = service(message.value)

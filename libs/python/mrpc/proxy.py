@@ -47,14 +47,14 @@ class RPCRequest(object):
         return self.creation + self.timeout
 
     def poll(self, uuids):
-        if (uuids and not all([u in self.responded for u in uuids]))\
-                and self.resend_delay > 0\
+        pending = [u for u in uuids if u not in self.responded] if uuids else []
+        if pending and self.resend_delay > 0\
                 and time.time() - self.last_resent > self.resend_delay:
-            self.send()
+            self.send(pending)
 
-    def send(self):
+    def send(self, uuids = None):
         self.last_resent = time.time()
-        self.transport.send(self.message)
+        self.transport.send(self.message, dst_guids = uuids)
 
     def set_result(self, result):
         self.condition.acquire()
