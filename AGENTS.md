@@ -31,6 +31,15 @@ npm install
 npm run bridge -- --storage-path=.data --log-level=INFO
 ```
 
+### Samsung Frame TV Art Mode (`libs/node/scripts/frame-art.js`)
+Run with **Bun** (Node 22's built-in undici `WebSocket` stalls on `com.samsung.art-app`). Requires `ffmpeg`/`ffprobe` on `PATH` for `upload` (auto-crops/scales to `3840x2160`):
+```powershell
+bun libs/node/scripts/frame-art.js list
+bun libs/node/scripts/frame-art.js status
+bun libs/node/scripts/frame-art.js select MY_F0008
+bun libs/node/scripts/frame-art.js upload path\to\photo.jpg --crop-y 0.85
+```
+
 ## UI Design System (`apps/android`)
 - Always-dark charcoal palette: `#161819` (canvas/inputs), `#1b1d1e` (background), `#242729` (cards), `#2b2f32` (hover/pressed).
 - Forest + neon green accents: `#3f8946` (primary forest), `#175c35` (dark forest / app bar gradient end), `#0cce61` (active neon green), `#285c31` (active tile fill).
